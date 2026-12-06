@@ -45,8 +45,13 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         sink(KeyEvent(KeyEvent.ACTION_DOWN, code)); sink(KeyEvent(KeyEvent.ACTION_UP, code))
     }
 
+    companion object { @Volatile internal var running: KeyboardService? = null }   // for on-device tests
+
+    override fun onDestroy() { if (running === this) running = null; super.onDestroy() }
+
     override fun onCreate() {
         super.onCreate()
+        running = this
         prefs = Prefs(this); haptics = Haptics(this); voice = GeminiLive(prefs, GeminiVoice(prefs))
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener {
             val t = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()

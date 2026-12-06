@@ -24,7 +24,8 @@ class SettingsActivity : Activity() {
         fun check(t: String, v: Boolean, f: (Boolean) -> Unit) = CheckBox(this).apply { text = t; isChecked = v; setOnCheckedChangeListener { _, c -> f(c) } }
 
         col.addView(TextView(this).apply { text = "SS Keyboard"; textSize = 26f })
-        col.addView(EditText(this).apply { hint = "Try typing here" })
+        // A normal sentence field (capital at sentence start), like most apps' message boxes.
+        col.addView(EditText(this).apply { hint = "Try typing here"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE })
         val status = TextView(this).apply { text = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"; textSize = 13f; alpha = 0.7f }
         var pending: Updater.Info? = null
         val update = Button(this)
