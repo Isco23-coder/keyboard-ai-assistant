@@ -149,7 +149,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
 
     private fun applyLang(l: String) {
         kb.lang = l; prefs.lang = l
-        kb.languageLabel = if (l == "MY") "မြန်မာ" else "English"
+        kb.languageLabel = if (l == "MY") "မြန်မာ (Unicode)" else "English"
     }
 
     override fun onCursorMove(delta: Int) {

@@ -51,14 +51,14 @@ class BurmeseLayoutTest {
         assertEquals("၁၂၃၄၅၆၇၈၉၀", r[0].joinToString("") { it.label })
         assertTrue(letters(r).contains("ဆတနမအပကငသစ"))
         assertEquals(Codes.LANG, r.last().first { it.code == Codes.LANG }.code)
-        assertEquals("။", r.last()[r.last().size - 2].label)
+        assertEquals(".", r.last()[r.last().size - 2].label)
     }
     @Test fun allThirtyThreeConsonantsReachable() {
         val all = letters(Layouts.build(Layer.LETTERS, false, true, "Go", "m", "MY", true)) +
                   letters(Layouts.build(Layer.LETTERS, true, true, "Go", "m", "MY", true))
-        for (c in "ကခဂဃငစဆဇဈဉညဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ") assertTrue("missing $c", all.contains(c))
         val withPopups = all + (Layouts.build(Layer.LETTERS, false, true, "Go", "m", "MY", true) +
                 Layouts.build(Layer.LETTERS, true, true, "Go", "m", "MY", true)).flatten().joinToString("") { it.popups.joinToString("") }
+        for (c in "ကခဂဃငစဆဇဈဉညဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ") assertTrue("missing $c", withPopups.contains(c))
         for (v in "ေျိ်ါ့ြုူးှီ္ံဲွဿ") assertTrue("missing sign $v", withPopups.contains(v))
     }
     @Test fun englishUnaffected() {
