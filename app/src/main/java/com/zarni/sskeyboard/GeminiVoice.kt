@@ -54,17 +54,38 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         thread {
             try {
                 val audio = f.readBytes()
-                var text = ""; var err: Exception? = null
                 val custom = prefs.model.takeUnless { it.isBlank() || it == "auto" || it == "gemini-3.5-transcribe" || it == "gemini-flash-lite-latest" }
-                val chain = listOfNotNull(custom) + listOf("gemini-3.7-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest")
-                for (m in chain.distinct()) {
-                    try { text = transcribe(audio, key, m); err = null; break }
-                    catch (e: ModelUnavailable) { err = e }
-                    catch (e: java.net.SocketTimeoutException) { err = ModelUnavailable() }
+                // Ask several models at once. Prefer the most accurate that answers quickly; never wait on a slow one.
+                val models = (listOfNotNull(custom) + listOf("gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite")).distinct()
+                val results = java.util.concurrent.ConcurrentHashMap<Int, String>()
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
+                val lastErr = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                models.forEachIndexed { i, m ->
+                    thread {
+                        try { val t = transcribe(audio, key, m); if (t.isNotBlank()) results[i] = t }
+                        catch (e: ModelUnavailable) { }
+                        catch (e: java.net.SocketTimeoutException) { }
+                        catch (e: Exception) { lastErr.set(e.message) }
+                        finally { done.incrementAndGet() }
+                    }
                 }
-                err?.let { throw it }
+                val start = System.currentTimeMillis(); var firstAt = 0L
+                while (true) {
+                    val best = results.keys.minOrNull()
+                    val now = System.currentTimeMillis()
+                    if (best != null && firstAt == 0L) firstAt = now
+                    if (best == 0 || (best != null && now - firstAt >= 2500) || done.get() >= models.size || now - start > 22000) break
+                    Thread.sleep(40)
+                }
+                val text = results.keys.minOrNull()?.let { results[it] }.orEmpty()
                 f.delete()
-                main.post { if (text.isBlank()) onError("Didn't catch that") else onText(text) }
+                main.post {
+                    when {
+                        text.isNotBlank() -> onText(text)
+                        lastErr.get() != null -> onError(lastErr.get()!!)
+                        else -> onError("Gemini is busy or over the free limit. Try again in a moment")
+                    }
+                }
             } catch (e: Exception) {
                 main.post { onError(e.message ?: "Voice failed") }
             }
@@ -85,7 +106,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
-        conn.connectTimeout = 10000; conn.readTimeout = 25000
+        conn.connectTimeout = 8000; conn.readTimeout = 20000
         conn.setRequestProperty("Content-Type", "application/json")
         conn.setRequestProperty("x-goog-api-key", key)
         conn.doOutput = true

@@ -1,1 +1,1 @@
-{"versionCode":5,"versionName":"0.5","sha256":"d7964d9c86d29ddd2cd7576dcb034219eb7ac3e03b223d0ae2940cbd94ae0a93","notes":"Voice: better Burmese accuracy with model fallback"}
+{"versionCode":6,"versionName":"0.6","sha256":"9fd286be8d725ce9790727aabbfce7a6f5cb5a8b8658c5ed4161abf4e7ebdb12","notes":"Faster voice: asks several models at once"}
