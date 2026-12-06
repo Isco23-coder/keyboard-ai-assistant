@@ -195,7 +195,14 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
                         pcm.size < VoiceClip.MIN_BYTES -> onError("Too short. Hold on a moment longer")
                         leveled == null -> onError(DID_NOT_HEAR)                 // silence: send nothing
                         text.isNotEmpty() && !VoiceClip.looksLikeLoop(text) && !VoiceClip.foreignScript(text) -> onText(text)
-                        else -> batch.transcribe(VoiceClip.wav(leveled.pcm), "audio/wav", onPartial, heard, onError)
+                        else -> thread {
+                            // AAC is about five times smaller than WAV, so it uploads faster; WAV if the phone can't encode.
+                            val aac = AacEncoder.encode(leveled.pcm)
+                            main.post {
+                                if (aac != null) batch.transcribe(aac, "audio/aac", onPartial, heard, onError)
+                                else batch.transcribe(VoiceClip.wav(leveled.pcm), "audio/wav", onPartial, heard, onError)
+                            }
+                        }
                     }
                 }
             }

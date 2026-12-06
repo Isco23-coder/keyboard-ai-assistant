@@ -100,3 +100,11 @@ class ForeignScriptTest {
         assertTrue(VoiceClip.foreignScript("နော်န๊ော်"))
     }
 }
+
+class AdtsTest {
+    @Test fun header() {
+        // Same header ffmpeg writes for a 16 kHz mono AAC-LC frame of 200 bytes.
+        val h = AacEncoder.adtsHeader(200, 16000).map { it.toInt() and 0xFF }
+        assertEquals(listOf(0xFF, 0xF1, 0x60, 0x40, 0x19, 0xFF, 0xFC), h)
+    }
+}
