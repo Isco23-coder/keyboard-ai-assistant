@@ -29,7 +29,7 @@ class Prefs(ctx: Context) {
         get() = (secure.getString("gemini_key", "") ?: "").ifBlank { BuildConfig.GEMINI_KEY }
         set(v) = secure.edit().putString("gemini_key", v.trim()).apply()
     var model: String
-        get() = plain.getString("model", "gemini-3.5-transcribe") ?: "gemini-3.5-transcribe"
+        get() = plain.getString("model", "auto") ?: "auto"
         set(v) = plain.edit().putString("model", v.trim()).apply()
     var haptic: Int
         get() = plain.getInt("haptic", 1)

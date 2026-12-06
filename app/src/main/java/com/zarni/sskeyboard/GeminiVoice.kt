@@ -55,9 +55,12 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
             try {
                 val audio = f.readBytes()
                 var text = ""; var err: Exception? = null
-                for (m in listOf(prefs.model, "gemini-3.5-transcribe", "gemini-flash-lite-latest", "gemini-3.1-flash-lite").distinct()) {
+                val custom = prefs.model.takeUnless { it.isBlank() || it == "auto" || it == "gemini-3.5-transcribe" || it == "gemini-flash-lite-latest" }
+                val chain = listOfNotNull(custom) + listOf("gemini-3.7-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest")
+                for (m in chain.distinct()) {
                     try { text = transcribe(audio, key, m); err = null; break }
                     catch (e: ModelUnavailable) { err = e }
+                    catch (e: java.net.SocketTimeoutException) { err = ModelUnavailable() }
                 }
                 err?.let { throw it }
                 f.delete()
@@ -71,9 +74,10 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
     private fun transcribe(audio: ByteArray, key: String, model: String): String {
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
             .put(JSONObject().put("text",
-                "Transcribe this audio. The speaker may speak Burmese (Myanmar), English, or a mix of both. " +
-                "Write Burmese in standard Myanmar Unicode script (never Zawgyi, never romanized) and English in English. " +
-                "Do not translate. Add natural punctuation. If there is no speech, output nothing. Output only the transcript."))
+                "Transcribe this audio exactly. It is casual spoken Burmese (Myanmar), often mixed with English words about apps and design. " +
+                "Write Burmese words in Myanmar Unicode script (never Zawgyi, never romanized), including loanwords pronounced the Burmese way such as ဒီဇိုင်း; " +
+                "keep words clearly spoken in English in English letters. " +
+                "Do not translate or paraphrase. Add natural punctuation. If there is no speech, output nothing. Output only the transcript."))
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", "audio/aac")
                 .put("data", Base64.encodeToString(audio, Base64.NO_WRAP)))))))
@@ -81,15 +85,14 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
-        conn.connectTimeout = 15000; conn.readTimeout = 45000
+        conn.connectTimeout = 10000; conn.readTimeout = 25000
         conn.setRequestProperty("Content-Type", "application/json")
         conn.setRequestProperty("x-goog-api-key", key)
         conn.doOutput = true
         conn.outputStream.use { it.write(body.toString().toByteArray()) }
         val code = conn.responseCode
         val resp = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-        if (code == 404 || code == 503 || code == 500) throw ModelUnavailable()
-        if (code == 429) throw RuntimeException("Gemini free limit reached. Try again shortly")
+        if (code == 404 || code == 503 || code == 500 || code == 429) throw ModelUnavailable()
         if (code == 400 || code == 403) throw RuntimeException("Gemini rejected the request. Check your API key and model name")
         if (code !in 200..299) throw RuntimeException("Gemini error $code")
         val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
@@ -104,4 +107,4 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
     }
 }
 
-class ModelUnavailable : RuntimeException("Gemini model unavailable. Change the model in settings")
+class ModelUnavailable : RuntimeException("Gemini is busy or over the free limit. Try again in a moment")
