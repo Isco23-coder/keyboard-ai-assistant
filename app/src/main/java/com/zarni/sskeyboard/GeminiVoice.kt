@@ -56,11 +56,16 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         try { recorder?.stop() } catch (e: Exception) { cleanup(); onError("Recording too short"); return }
         recorder?.release(); recorder = null
         if (f == null || !f.exists() || f.length() < 800) { onError("Recording too short"); return }
+        val audio = f.readBytes(); f.delete()
+        transcribe(audio, "audio/aac", onPartial, onText, onError)
+    }
+
+    /** Transcribes a finished recording with the regular (non-live) API. Callbacks run on the main thread. */
+    fun transcribe(audio: ByteArray, mime: String, onPartial: (String) -> Unit, onText: (String) -> Unit, onError: (String) -> Unit) {
         val key = prefs.apiKey
         if (key.isBlank()) { onError("Add your Gemini API key in SS Keyboard settings"); return }
         thread {
             try {
-                val audio = f.readBytes(); f.delete()
                 val custom = prefs.model.takeUnless { it.isBlank() || it == "auto" || it == "gemini-3.5-transcribe" || it == "gemini-flash-lite-latest" }
                 // Measured: 3.1 Flash-Lite answers in about a second and writes closest to what was said.
                 // The others are backups: each starts only if the ones before it failed or are still silent,
@@ -78,7 +83,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
                         try {
                             while (lead.get() < 0 && (0 until i).any { it !in failed } && System.currentTimeMillis() - t0 < i * 3000L) Thread.sleep(30)
                             if (lead.get() >= 0 || (0 until i).any { texts.containsKey(it) }) { failed.add(i); return@thread }
-                            stream(audio, key, m, { conns[i] = it }) { t -> val l = lead.get(); if (l == -1 || l == i) texts[i] = t }
+                            stream(audio, mime, key, m, { conns[i] = it }) { t -> val l = lead.get(); if (l == -1 || l == i) texts[i] = t }
                             if (texts[i].isNullOrBlank()) failed.add(i) else finished.add(i)
                         }
                         catch (e: ModelUnavailable) { failed.add(i) }
@@ -132,15 +137,15 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
-    private fun stream(audio: ByteArray, key: String, model: String, onConn: (HttpURLConnection) -> Unit, onText: (String) -> Unit) {
+    private fun stream(audio: ByteArray, mime: String, key: String, model: String, onConn: (HttpURLConnection) -> Unit, onText: (String) -> Unit) {
         if (model !in noThinkConfig) {
-            try { return stream(audio, key, model, true, onConn, onText) }
+            try { return stream(audio, mime, key, model, true, onConn, onText) }
             catch (e: ThinkingRejected) { noThinkConfig.add(model) }
         }
-        stream(audio, key, model, false, onConn, onText)
+        stream(audio, mime, key, model, false, onConn, onText)
     }
 
-    private fun stream(audio: ByteArray, key: String, model: String, fast: Boolean, onConn: (HttpURLConnection) -> Unit, onText: (String) -> Unit) {
+    private fun stream(audio: ByteArray, mime: String, key: String, model: String, fast: Boolean, onConn: (HttpURLConnection) -> Unit, onText: (String) -> Unit) {
         // Flash models "think" before answering by default, which adds seconds. Transcription needs no thinking.
         val gen = JSONObject().put("temperature", 0)
         if (fast) gen.put("thinkingConfig",
@@ -149,7 +154,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
             .put(JSONObject().put("text", PROMPT))
             .put(JSONObject().put("inline_data", JSONObject()
-                .put("mime_type", "audio/aac")
+                .put("mime_type", mime)
                 .put("data", Base64.encodeToString(audio, Base64.NO_WRAP)))))))
             .put("generationConfig", gen)
         val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse")

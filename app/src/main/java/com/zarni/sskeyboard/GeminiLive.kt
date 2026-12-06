@@ -1,0 +1,192 @@
+package com.zarni.sskeyboard
+
+import android.annotation.SuppressLint
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * Voice typing that transcribes while the user is still talking: the microphone audio goes to
+ * Gemini's live transcription model as it is recorded, so the text is ready about half a second
+ * after the user stops. If the live connection fails, the recording is sent to the regular API.
+ * Audio is only recorded and sent between the two taps on the mic.
+ */
+class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
+    private val main = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
+
+    private var rec: AudioRecord? = null
+    @Volatile private var recording = false
+    @Volatile private var session: Session? = null
+    val isRecording get() = recording
+
+    private class Session {
+        var ws: WebSocket? = null
+        @Volatile var ready = false          // setup acknowledged
+        @Volatile var broken = false         // connection failed; use the fallback
+        @Volatile var ended = false          // user tapped stop
+        @Volatile var speechStarts = 0
+        @Volatile var turnsDone = 0
+        val text = StringBuilder()
+        val pending = ArrayList<ByteArray>() // audio recorded before setup finished
+        val pcm = ByteArrayOutputStream()    // the whole recording, for the fallback
+        var finish: (() -> Unit)? = null
+    }
+
+    /** Starts recording. [onPartial] gets the text so far whenever a spoken phrase is transcribed. */
+    @SuppressLint("MissingPermission")
+    fun start(onPartial: (String) -> Unit): Boolean {
+        if (recording) return true
+        val key = prefs.apiKey
+        val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val r = try {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 4)).also { it.startRecording() }
+        } catch (e: Exception) { return false }
+        if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) { r.release(); return false }
+        val s = Session()
+        session = s; rec = r; recording = true
+        connect(s, key, onPartial)
+        thread(name = "ss-mic") {
+            val buf = ByteArray(CHUNK)
+            while (recording) {
+                val n = r.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                val chunk = buf.copyOf(n)
+                synchronized(s) {
+                    s.pcm.write(chunk)
+                    if (s.ready && !s.broken) send(s, chunk) else s.pending.add(chunk)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun connect(s: Session, key: String, onPartial: (String) -> Unit) {
+        val req = Request.Builder().url(URL).header("x-goog-api-key", key).build()
+        s.ws = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(ws: WebSocket, response: Response) {
+                val setup = JSONObject()
+                    .put("model", "models/$LIVE_MODEL")
+                    .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("TEXT")))
+                    .put("inputAudioTranscription", JSONObject())
+                ws.send(JSONObject().put("setup", setup).toString())
+            }
+            override fun onMessage(ws: WebSocket, text: String) {
+                val m = try { JSONObject(text) } catch (e: Exception) { return }
+                if (m.has("setupComplete")) {
+                    synchronized(s) {
+                        s.ready = true
+                        for (c in s.pending) send(s, c)
+                        s.pending.clear()
+                        if (s.ended) sendEnd(s)
+                    }
+                }
+                when (m.optJSONObject("voiceActivity")?.optString("type")) {
+                    "ACTIVITY_START" -> s.speechStarts++
+                }
+                val sc = m.optJSONObject("serverContent") ?: return
+                val t = sc.optJSONObject("inputTranscription")?.optString("text").orEmpty()
+                if (t.isNotEmpty()) {
+                    val now = synchronized(s.text) {
+                        if (s.text.isNotEmpty() && !s.text.endsWith(" ") && !t.startsWith(" ")) s.text.append(' ')
+                        s.text.append(t); s.text.toString()
+                    }
+                    main.post { if (session === s) onPartial(now.trim()) }
+                }
+                if (sc.optBoolean("generationComplete") || sc.optBoolean("turnComplete")) { s.turnsDone++; maybeFinish(s) }
+            }
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { s.broken = true; maybeFinish(s) }
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) { s.broken = true; maybeFinish(s) }
+        })
+    }
+
+    private fun send(s: Session, chunk: ByteArray) {
+        s.ws?.send(JSONObject().put("realtimeInput", JSONObject().put("audio", JSONObject()
+            .put("data", Base64.encodeToString(chunk, Base64.NO_WRAP))
+            .put("mimeType", "audio/pcm;rate=$RATE"))).toString())
+    }
+
+    private fun sendEnd(s: Session) {
+        s.ws?.send(JSONObject().put("realtimeInput", JSONObject().put("audioStreamEnd", true)).toString())
+    }
+
+    /** Done once the user has stopped and every phrase the server heard has been transcribed. */
+    private fun maybeFinish(s: Session) {
+        if (!s.ended) return
+        if (s.broken || (s.ready && s.speechStarts > 0 && s.turnsDone >= s.speechStarts)) s.finish?.invoke()
+    }
+
+    fun cancel() {
+        val s = session
+        stopMic()
+        session = null
+        s?.ws?.cancel()
+    }
+
+    private fun stopMic() {
+        recording = false
+        rec?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+        rec = null
+    }
+
+    /** Stops recording and delivers the final text. Callbacks run on the main thread. */
+    fun stop(onPartial: (String) -> Unit, onText: (String) -> Unit, onError: (String) -> Unit) {
+        val s = session ?: return
+        stopMic()
+        var done = false
+        val finish = {
+            main.post {
+                if (!done && session === s) {
+                    done = true; session = null
+                    val text = synchronized(s.text) { s.text.toString().trim() }
+                    s.ws?.close(1000, null)
+                    when {
+                        text.isNotEmpty() -> onText(text)
+                        s.pcm.size() < RATE * 2 / 2 -> onError("Recording too short")     // under half a second
+                        else -> batch.transcribe(wav(s.pcm.toByteArray()), "audio/wav", onPartial, onText, onError)
+                    }
+                }
+            }
+            Unit
+        }
+        synchronized(s) {
+            s.ended = true
+            s.finish = finish
+            if (s.ready && !s.broken) sendEnd(s)
+        }
+        maybeFinish(s)
+        // If the server heard no speech, or is slow to answer, don't make the user wait long.
+        main.postDelayed({ if (s.speechStarts == 0) finish() }, 1500)
+        main.postDelayed({ finish() }, 6000)
+    }
+
+    private fun wav(pcm: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(pcm.size + 44)
+        fun i32(v: Int) { out.write(v); out.write(v shr 8); out.write(v shr 16); out.write(v shr 24) }
+        fun i16(v: Int) { out.write(v); out.write(v shr 8) }
+        out.write("RIFF".toByteArray()); i32(36 + pcm.size); out.write("WAVE".toByteArray())
+        out.write("fmt ".toByteArray()); i32(16); i16(1); i16(1); i32(RATE); i32(RATE * 2); i16(2); i16(16)
+        out.write("data".toByteArray()); i32(pcm.size); out.write(pcm)
+        return out.toByteArray()
+    }
+
+    companion object {
+        const val RATE = 16000
+        const val CHUNK = 3200  // 100 ms of 16-bit mono audio
+        const val LIVE_MODEL = "gemini-3.5-transcribe-live"
+        const val URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    }
+}
