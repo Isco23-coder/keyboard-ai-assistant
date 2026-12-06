@@ -71,6 +71,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             EditorInfo.IME_ACTION_DONE -> "Done"
             else -> "↵"
         }
+        pendingE = 0
         hidePanels()
         applyLang(if (prefs.burmese) prefs.lang else "EN")
         kb.shift = 0
@@ -96,13 +97,36 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             }
             lastSpaceAt = now
         } else lastSpaceAt = 0
-        // Samsung-style: drop the space before closing punctuation typed right after a space-ended word.
+        if (kb.lang == "MY" && burmeseCompose(ic, s)) { kb.consumeOneShot(); refreshShift(); return }
+        pendingE = 0
         ic.commitText(s, 1)
         kb.consumeOneShot(); refreshShift()
     }
 
+    // Myanmar "ေ" is typed first (visual order) like Samsung's keyboard: tapping ေ then a consonant
+    // yields the Unicode order consonant+ေ, and medials (ျ ြ ွ ှ) are slipped in before the ေ.
+    private var pendingE = 0   // 0 none, 1 = bare ေ just tapped, 2 = consonant placed (medials may follow)
+    private fun isConsonant(c: Char) = c in '\u1000'..'\u1021' || c == '\u103F' || c in '\u1023'..'\u1027' || c == '\u1029' || c == '\u102A'
+    private fun isMedial(c: Char) = c in '\u103B'..'\u103E'
+    private fun burmeseCompose(ic: android.view.inputmethod.InputConnection, s: String): Boolean {
+        val ch = s.singleOrNull() ?: return false
+        val prev = ic.getTextBeforeCursor(1, 0)?.firstOrNull()
+        if (ch == '\u1031') {
+            if (prev != null && (isConsonant(prev) || isMedial(prev))) { pendingE = 0; return false }
+            ic.commitText(s, 1); pendingE = 1; return true
+        }
+        if (prev == '\u1031' && ((pendingE == 1 && isConsonant(ch)) || (pendingE == 2 && isMedial(ch)))) {
+            ic.beginBatchEdit(); ic.deleteSurroundingText(1, 0); ic.commitText(s + "\u1031", 1); ic.endBatchEdit()
+            pendingE = 2
+            return true
+        }
+        pendingE = 0
+        return false
+    }
+
     override fun onCode(code: Int) {
         val ic = currentInputConnection ?: return
+        pendingE = 0
         when (code) {
             Codes.DEL -> {
                 val sel = ic.getSelectedText(0)
