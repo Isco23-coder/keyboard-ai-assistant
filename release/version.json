@@ -1,1 +1,1 @@
-{"versionCode":20,"versionName":"0.20","sha256":"824bf082a973e6a1e0d5c8c2f6154d7ab7ec65ffefb94872aedea9ce402b64df","notes":"Faster voice typing: audio compressed 5x before upload"}
+{"versionCode":21,"versionName":"0.21","sha256":"97e9e8eed2dc042ec21c922050c7ecf900a3e9a7cd0ace52ef40ed8a656c6750","notes":"Voice: back to uncompressed audio for accurate Burmese"}
