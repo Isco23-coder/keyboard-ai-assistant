@@ -29,11 +29,11 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
             val f = File(ctx.cacheDir, "voice.aac").also { it.delete() }
             @Suppress("DEPRECATION")
             val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else MediaRecorder()
-            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
             r.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             r.setAudioSamplingRate(16000)
-            r.setAudioEncodingBitRate(32000)
+            r.setAudioEncodingBitRate(64000)
             r.setOutputFile(f.absolutePath)
             r.prepare(); r.start()
             recorder = r; file = f
@@ -55,7 +55,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
             try {
                 val audio = f.readBytes()
                 var text = ""; var err: Exception? = null
-                for (m in listOf(prefs.model, "gemini-flash-lite-latest", "gemini-3.1-flash-lite").distinct()) {
+                for (m in listOf(prefs.model, "gemini-3.5-transcribe", "gemini-flash-lite-latest", "gemini-3.1-flash-lite").distinct()) {
                     try { text = transcribe(audio, key, m); err = null; break }
                     catch (e: ModelUnavailable) { err = e }
                 }
@@ -71,8 +71,9 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
     private fun transcribe(audio: ByteArray, key: String, model: String): String {
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
             .put(JSONObject().put("text",
-                "Transcribe this audio exactly as spoken, in the language spoken. " +
-                "Add natural punctuation. Output only the transcript, nothing else."))
+                "Transcribe this audio. The speaker may speak Burmese (Myanmar), English, or a mix of both. " +
+                "Write Burmese in standard Myanmar Unicode script (never Zawgyi, never romanized) and English in English. " +
+                "Do not translate. Add natural punctuation. If there is no speech, output nothing. Output only the transcript."))
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", "audio/aac")
                 .put("data", Base64.encodeToString(audio, Base64.NO_WRAP)))))))
@@ -87,7 +88,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         conn.outputStream.use { it.write(body.toString().toByteArray()) }
         val code = conn.responseCode
         val resp = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-        if (code == 404) throw ModelUnavailable()
+        if (code == 404 || code == 503 || code == 500) throw ModelUnavailable()
         if (code == 429) throw RuntimeException("Gemini free limit reached. Try again shortly")
         if (code == 400 || code == 403) throw RuntimeException("Gemini rejected the request. Check your API key and model name")
         if (code !in 200..299) throw RuntimeException("Gemini error $code")

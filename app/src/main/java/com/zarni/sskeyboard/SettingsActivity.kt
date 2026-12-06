@@ -50,7 +50,7 @@ class SettingsActivity : Activity() {
         val key = EditText(this).apply { hint = "Gemini API key"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setText(prefs.apiKey) }
         val model = EditText(this).apply { hint = "Model"; setText(prefs.model) }
         col.addView(key); col.addView(model)
-        col.addView(button("Save voice settings") { prefs.apiKey = key.text.toString(); prefs.model = model.text.toString().ifBlank { "gemini-flash-lite-latest" }; toast("Saved") })
+        col.addView(button("Save voice settings") { prefs.apiKey = key.text.toString(); prefs.model = model.text.toString().ifBlank { "gemini-3.5-transcribe" }; toast("Saved") })
 
         col.addView(title("Typing"))
         col.addView(check("Number row", prefs.numberRow) { prefs.numberRow = it })
