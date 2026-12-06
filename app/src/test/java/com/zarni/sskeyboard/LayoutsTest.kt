@@ -66,3 +66,10 @@ class BurmeseLayoutTest {
         assertTrue(r.last().none { it.code == Codes.LANG })
     }
 }
+
+class MyanmarTextTest {
+    @Test fun tallAa() {
+        for (w in listOf("င", "ပ", "ခ", "ဂ", "ဒ", "ဝ", "ခေ", "ပေ", "ဒေ")) assertTrue(w, MyanmarText.wantsTallAa(w))
+        for (w in listOf("က", "မ", "ကေ", "ပြ", "ခွ", "ဂျ", "သ္ပ", "")) assertTrue(w, !MyanmarText.wantsTallAa(w))
+    }
+}

@@ -111,6 +111,9 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     private fun burmeseCompose(ic: android.view.inputmethod.InputConnection, s: String): Boolean {
         val ch = s.singleOrNull() ?: return false
         val prev = ic.getTextBeforeCursor(1, 0)?.firstOrNull()
+        if (ch == '\u102C' && MyanmarText.wantsTallAa(ic.getTextBeforeCursor(3, 0) ?: "")) {
+            ic.commitText("\u102B", 1); pendingE = 0; return true
+        }
         if (ch == '\u1031') {
             if (prev != null && (isConsonant(prev) || isMedial(prev))) { pendingE = 0; return false }
             ic.commitText(s, 1); pendingE = 1; return true

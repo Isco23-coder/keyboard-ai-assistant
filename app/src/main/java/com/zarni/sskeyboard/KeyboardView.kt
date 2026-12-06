@@ -41,10 +41,10 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     private val dark get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     private val fs get() = prefs.fontSize.toFloat()
-    private val toolbarH get() = 44 * d
+    private val toolbarH get() = 46 * d
     private val rowH get() = 56 * d * prefs.heightPct / 100f
     private val gap = 4.5f * d
-    private val pad = 3 * d
+    private val pad = 6 * d
 
     private val icons = HashMap<Int, Drawable>()
     private fun icon(res: Int): Drawable = icons.getOrPut(res) { ContextCompat.getDrawable(context, res)!!.mutate() }
@@ -95,23 +95,29 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
 
     override fun onMeasure(w: Int, h: Int) {
         val rc = if (rows.isEmpty()) 5 else rows.size
-        setMeasuredDimension(MeasureSpec.getSize(w), (toolbarH + rc * rowH + pad * 2).toInt())
+        setMeasuredDimension(MeasureSpec.getSize(w), (toolbarH + (0 until rc).sumOf { rowHeight(it).toDouble() }.toFloat() + pad * 2).toInt())
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { layoutKeys(w.toFloat()) }
 
+    private fun rowHeight(i: Int) =
+        if (i == 0 && layer == Layer.LETTERS && prefs.numberRow) rowH * 0.93f else rowH
+
     private fun layoutKeys(w: Float) {
         if (w <= 0f) return
+        // Samsung geometry: every key owns a slot proportional to its weight (gap included),
+        // so key centres line up across rows; the number row is a little shorter.
         var y = toolbarH + pad
-        for (row in rows) {
+        for ((i, row) in rows.withIndex()) {
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
-            val avail = w - pad * 2 - gap * (row.size - 1)
+            val avail = w - pad * 2
+            val h = rowHeight(i)
             var x = pad
             for (k in row) {
                 val kw = avail * k.weight / total
-                k.l = x; k.r = x + kw; k.t = y + gap / 2; k.b = y + rowH - gap / 2
-                x += kw + gap
+                k.l = x + gap / 2; k.r = x + kw - gap / 2; k.t = y + gap / 2; k.b = y + h - gap / 2
+                x += kw
             }
-            y += rowH
+            y += h
         }
     }
 

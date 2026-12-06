@@ -114,9 +114,9 @@ object Layouts {
         bottom += if (layer == Layer.LETTERS) Key("!#1", Codes.SYM, 1.5f, function = true) else Key("ABC", Codes.ABC, 1.5f, function = true)
         if (globe) bottom += Key("", Codes.LANG, 1.1f, function = true)
         bottom += Key(",", popups = alt[","].orEmpty(), weight = 1.1f, function = true)
-        bottom += Key(langLabel, Codes.SPACE, if (globe) 4.7f else 5.8f)
+        bottom += Key(langLabel, Codes.SPACE, if (globe) 4.55f else 5.65f)
         bottom += Key(".", popups = alt["."].orEmpty(), weight = 1.1f, function = true)
-        bottom += Key(action, Codes.ENTER, 1.5f, function = true)
+        bottom += Key(action, Codes.ENTER, 1.65f, function = true)
         rows += bottom
         return rows
     }
