@@ -134,7 +134,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
                 val sel = ic.getSelectedText(0)
                 if (!sel.isNullOrEmpty()) ic.commitText("", 1)
                 else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-                refreshShift()
+                kb.post { refreshShift() }   // after the app has applied the delete
             }
             Codes.ENTER -> {
                 val ei = currentInputEditorInfo
@@ -145,7 +145,8 @@ class KeyboardService : InputMethodService(), KeyboardListener {
                 refreshShift()
             }
             Codes.EMOJI -> showEmoji()
-            Codes.LANG -> { applyLang(if (kb.lang == "EN") "MY" else "EN"); kb.shift = 0; kb.rebuild() }
+            Codes.LANG -> { applyLang(if (kb.lang == "EN") "MY" else "EN"); kb.shift = 0; kb.rebuild(); refreshShift() }
+            Codes.ABC -> refreshShift()
         }
     }
 

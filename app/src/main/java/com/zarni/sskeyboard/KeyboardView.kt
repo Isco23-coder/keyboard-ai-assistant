@@ -72,7 +72,8 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
         } else if (k.code == Codes.SPACE) {
             listener.onLongPressHaptic()
         } else if (k.code == Codes.SHIFT) {
-            shift = 2; listener.onLongPressHaptic(); invalidate()
+            // Caps lock. Clear `down` so releasing the key doesn't count as a tap that turns it off again.
+            shift = 2; lastShiftTap = 0; listener.onLongPressHaptic(); down = null; rebuild()
         } else if (k.code == Codes.ENTER) {
             listener.onCode(Codes.EMOJI); listener.onLongPressHaptic(); down = null
         } else if (k.hint != null) {
@@ -326,14 +327,16 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
             0 -> listener.onText(k.label)
             Codes.SPACE -> listener.onText(" ")
             Codes.SHIFT -> {
-                shift = when (shift) { 0 -> 1; 1 -> if (lastShiftTap > System.currentTimeMillis() - 350) 2 else 0; else -> 0 }
-                lastShiftTap = System.currentTimeMillis()
+                // A quick second tap always means caps lock, even when auto-capitalisation had turned shift on.
+                val now = System.currentTimeMillis()
+                shift = if (now - lastShiftTap < 350) 2 else if (shift == 0) 1 else 0
+                lastShiftTap = if (shift == 2) 0 else now
                 rebuild()
             }
             Codes.SYM -> setLayer(Layer.SYMBOLS1)
             Codes.SYM1 -> setLayer(Layer.SYMBOLS1)
             Codes.SYM2 -> setLayer(Layer.SYMBOLS2)
-            Codes.ABC -> setLayer(Layer.LETTERS)
+            Codes.ABC -> { setLayer(Layer.LETTERS); listener.onCode(Codes.ABC) }   // lets the service re-check auto-capitals
             else -> listener.onCode(k.code)
         }
     }
