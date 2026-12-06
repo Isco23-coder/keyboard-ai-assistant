@@ -69,7 +69,9 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
         try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(r.audioSessionId)?.enabled = false } catch (_: Exception) {}
         val s = Session()
         session = s; rec = r; recording = true
-        connect(s, key, onPartial)
+        // The live model wrote garbled Burmese on real phone speech, so it is off: the whole clip goes
+        // to the regular API with the prompt instead, which transcribes Burmese correctly.
+        if (USE_LIVE) connect(s, key, onPartial) else s.broken = true
         thread(name = "ss-mic") {
             val buf = ByteArray(CHUNK)
             while (recording) {
@@ -79,7 +81,7 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
                 if (s.pcm.size() + n > VoiceClip.MAX_BYTES) { main.post { if (session === s && recording) onLimit() }; break }
                 synchronized(s) {
                     s.pcm.write(chunk)
-                    s.pending.add(chunk)
+                    if (!s.broken) s.pending.add(chunk)
                     if (!s.loud && VoiceClip.level(chunk) != null) s.loud = true
                     flush(s)
                 }
@@ -214,6 +216,7 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
         const val RATE = VoiceClip.RATE
         const val DID_NOT_HEAR = "Didn't catch that. Try again"
         const val CHUNK = 3200  // 100 ms of 16-bit mono audio
+        const val USE_LIVE = false
         const val LIVE_MODEL = "gemini-3.5-transcribe-live"
         const val URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     }

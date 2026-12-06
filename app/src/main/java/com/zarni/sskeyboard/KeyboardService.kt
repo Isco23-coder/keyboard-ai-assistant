@@ -197,6 +197,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
 
     private fun finishVoice() {
         kb.recording = false; kb.invalidate()
+        toast("Transcribing…")
         voice.stop(
             onPartial = { showVoice(it) },
             onText = { text -> currentInputConnection?.apply { setComposingText(text, 1); finishComposingText() }; refreshShift() },
