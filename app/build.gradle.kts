@@ -19,7 +19,13 @@ android {
         buildConfigField("String", "GEMINI_KEY", "\"$key\"")
     }
     buildFeatures { buildConfig = true }
-    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") } }
+    val lpSign = Properties().apply { rootProject.file("local.properties").inputStream().use { load(it) } }
+    lpSign.getProperty("release.keystore")?.let { ks ->
+        signingConfigs.create("rel") {
+            storeFile = file(ks); storePassword = lpSign.getProperty("release.password"); keyAlias = "ss"; keyPassword = lpSign.getProperty("release.password")
+        }
+    }
+    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.findByName("rel") ?: signingConfigs.getByName("debug") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
