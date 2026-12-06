@@ -145,7 +145,9 @@ class KeyboardService : InputMethodService(), KeyboardListener {
                 refreshShift()
             }
             Codes.EMOJI -> showEmoji()
-            Codes.LANG -> { applyLang(if (kb.lang == "EN") "MY" else "EN"); kb.shift = 0; kb.rebuild(); refreshShift() }
+            // Like Samsung: the globe switches language and always shows that language's letters, also from
+            // the symbol pages (there the change was invisible, only the space bar label changed).
+            Codes.LANG -> { applyLang(if (kb.lang == "EN") "MY" else "EN"); kb.shift = 0; kb.setLayer(Layer.LETTERS); refreshShift() }
             Codes.ABC -> refreshShift()
         }
     }
