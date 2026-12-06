@@ -1,1 +1,1 @@
-{"versionCode":14,"versionName":"0.14","sha256":"5d65ba050d8277d8945c9ccc2f73d2e6ad0e1e5e51fc895e9d963849b357f541","notes":"Faster voice typing: no model thinking, smaller audio, early connection"}
+{"versionCode":15,"versionName":"0.15","sha256":"f0f9bbfc3f2e4d6b9ad1b42f6a50c6bdc28baba52cc2aaa48c29f75d02f93dc6","notes":"Voice text appears while Gemini answers; word-for-word transcript, no AI corrections"}

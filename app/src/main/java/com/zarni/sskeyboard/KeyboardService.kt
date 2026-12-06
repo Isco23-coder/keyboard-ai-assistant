@@ -184,8 +184,9 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             kb.recording = false; kb.invalidate()
             toast("Transcribing…")
             voice.stopAndTranscribe(
-                onText = { text -> currentInputConnection?.commitText(text, 1); refreshShift() },
-                onError = { toast(it) })
+                onPartial = { text -> currentInputConnection?.setComposingText(text, 1) },
+                onText = { text -> currentInputConnection?.apply { setComposingText(text, 1); finishComposingText() }; refreshShift() },
+                onError = { currentInputConnection?.finishComposingText(); toast(it) })
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {

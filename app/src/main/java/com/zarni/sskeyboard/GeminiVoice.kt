@@ -11,6 +11,8 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /**
@@ -45,8 +47,11 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
 
     fun cancel() { cleanup() }
 
-    /** Stops recording and transcribes. Callbacks run on the main thread. */
-    fun stopAndTranscribe(onText: (String) -> Unit, onError: (String) -> Unit) {
+    /**
+     * Stops recording and transcribes, streaming: [onPartial] gets the text so far as soon as the
+     * model starts answering, [onText] the final text. Callbacks run on the main thread.
+     */
+    fun stopAndTranscribe(onPartial: (String) -> Unit, onText: (String) -> Unit, onError: (String) -> Unit) {
         val f = file
         try { recorder?.stop() } catch (e: Exception) { cleanup(); onError("Recording too short"); return }
         recorder?.release(); recorder = null
@@ -55,39 +60,53 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         if (key.isBlank()) { onError("Add your Gemini API key in SS Keyboard settings"); return }
         thread {
             try {
-                val audio = f.readBytes()
+                val audio = f.readBytes(); f.delete()
                 val custom = prefs.model.takeUnless { it.isBlank() || it == "auto" || it == "gemini-3.5-transcribe" || it == "gemini-flash-lite-latest" }
-                // Ask several models at once. Prefer the most accurate that answers quickly; never wait on a slow one.
+                // Ask several models at once and stream from the best one that starts answering quickly.
                 val models = (listOfNotNull(custom) + listOf("gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite")).distinct()
-                val results = java.util.concurrent.ConcurrentHashMap<Int, String>()
-                val done = java.util.concurrent.atomic.AtomicInteger(0)
-                val lastErr = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                val texts = ConcurrentHashMap<Int, String>()          // text so far, per model
+                val finished = ConcurrentHashMap.newKeySet<Int>()       // models that completed
+                val failed = ConcurrentHashMap.newKeySet<Int>()         // models that gave up
+                val conns = ConcurrentHashMap<Int, HttpURLConnection>()
+                val lastErr = AtomicReference<String?>(null)
+                val lead = java.util.concurrent.atomic.AtomicInteger(-1)
                 models.forEachIndexed { i, m ->
                     thread {
-                        try { val t = transcribe(audio, key, m); if (t.isNotBlank()) results[i] = t }
-                        catch (e: ModelUnavailable) { }
-                        catch (e: java.net.SocketTimeoutException) { }
-                        catch (e: Exception) { lastErr.set(e.message) }
-                        finally { done.incrementAndGet() }
+                        try {
+                            stream(audio, key, m, { conns[i] = it }) { t -> val l = lead.get(); if (l == -1 || l == i) texts[i] = t }
+                            if (texts[i].isNullOrBlank()) failed.add(i) else finished.add(i)
+                        }
+                        catch (e: ModelUnavailable) { failed.add(i) }
+                        catch (e: java.io.IOException) { failed.add(i) }
+                        catch (e: Exception) { lastErr.set(e.message); failed.add(i) }
                     }
                 }
-                val start = System.currentTimeMillis(); var firstAt = 0L
-                while (true) {
-                    val best = results.keys.minOrNull()
+                val start = System.currentTimeMillis(); var firstAt = 0L; var shown = ""
+                while (System.currentTimeMillis() - start < 25000) {
                     val now = System.currentTimeMillis()
-                    if (best != null && firstAt == 0L) firstAt = now
-                    if (best == 0 || (best != null && now - firstAt >= 1200) || done.get() >= models.size || now - start > 22000) break
-                    Thread.sleep(40)
-                }
-                val text = results.keys.minOrNull()?.let { results[it] }.orEmpty()
-                f.delete()
-                main.post {
-                    when {
-                        text.isNotBlank() -> onText(text)
-                        lastErr.get() != null -> onError(lastErr.get()!!)
-                        else -> onError("Gemini is busy or over the free limit. Try again in a moment")
+                    var leader = lead.get()
+                    if (leader >= 0 && leader in failed) { texts.remove(leader); leader = -1; lead.set(-1) }
+                    if (leader < 0) {
+                        val ready = texts.filterValues { it.isNotBlank() }.keys.filter { it !in failed }
+                        if (ready.isNotEmpty() && firstAt == 0L) firstAt = now
+                        val pick = ready.minOrNull()
+                        // Take the preferred model at once; a lesser one only if the preferred is late or gone.
+                        val better = (0 until (pick ?: 0)).any { it !in failed }
+                        if (pick != null && (!better || now - firstAt >= 700)) {
+                            leader = pick; lead.set(pick)
+                            conns.forEach { (j, c) -> if (j != pick) try { c.disconnect() } catch (_: Exception) {} }
+                        }
+                        if (pick == null && failed.size >= models.size) break
                     }
+                    if (leader >= 0) {
+                        val t = texts[leader].orEmpty()
+                        if (leader in finished) { main.post { onText(t.trim()) }; return@thread }
+                        if (t != shown) { shown = t; main.post { onPartial(t.trimStart()) } }
+                    }
+                    Thread.sleep(30)
                 }
+                conns.values.forEach { try { it.disconnect() } catch (_: Exception) {} }
+                main.post { if (shown.isNotBlank()) onText(shown.trim()) else onError(lastErr.get() ?: "Gemini is busy or over the free limit. Try again in a moment") }
             } catch (e: Exception) {
                 main.post { onError(e.message ?: "Voice failed") }
             }
@@ -108,32 +127,29 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
-    private fun transcribe(audio: ByteArray, key: String, model: String): String {
+    private fun stream(audio: ByteArray, key: String, model: String, onConn: (HttpURLConnection) -> Unit, onText: (String) -> Unit) {
         if (model !in noThinkConfig) {
-            try { return transcribe(audio, key, model, true) }
+            try { return stream(audio, key, model, true, onConn, onText) }
             catch (e: ThinkingRejected) { noThinkConfig.add(model) }
         }
-        return transcribe(audio, key, model, false)
+        stream(audio, key, model, false, onConn, onText)
     }
 
-    private fun transcribe(audio: ByteArray, key: String, model: String, fast: Boolean): String {
+    private fun stream(audio: ByteArray, key: String, model: String, fast: Boolean, onConn: (HttpURLConnection) -> Unit, onText: (String) -> Unit) {
         // Flash models "think" before answering by default, which adds seconds. Transcription needs no thinking.
         val gen = JSONObject().put("temperature", 0)
         if (fast) gen.put("thinkingConfig",
             if (model.startsWith("gemini-2")) JSONObject().put("thinkingBudget", 0)
             else JSONObject().put("thinkingLevel", "minimal"))
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
-            .put(JSONObject().put("text",
-                "Transcribe this audio exactly. It is casual spoken Burmese (Myanmar), often mixed with English words about apps and design. " +
-                "Write Burmese words in Myanmar Unicode script (never Zawgyi, never romanized), including loanwords pronounced the Burmese way such as ဒီဇိုင်း; " +
-                "keep words clearly spoken in English in English letters. " +
-                "Do not translate or paraphrase. Add natural punctuation. If there is no speech, output nothing. Output only the transcript."))
+            .put(JSONObject().put("text", PROMPT))
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", "audio/aac")
                 .put("data", Base64.encodeToString(audio, Base64.NO_WRAP)))))))
             .put("generationConfig", gen)
-        val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+        val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse")
             .openConnection() as HttpURLConnection
+        onConn(conn)
         conn.requestMethod = "POST"
         conn.connectTimeout = 8000; conn.readTimeout = 20000
         conn.setRequestProperty("Content-Type", "application/json")
@@ -141,14 +157,26 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         conn.doOutput = true
         conn.outputStream.use { it.write(body.toString().toByteArray()) }
         val code = conn.responseCode
-        val resp = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-        if (code == 404 || code == 503 || code == 500 || code == 429) throw ModelUnavailable()
-        if (fast && code == 400 && resp.contains("thinking", ignoreCase = true)) throw ThinkingRejected()
-        if (code == 400 || code == 403) throw RuntimeException("Gemini rejected the request. Check your API key and model name")
-        if (code !in 200..299) throw RuntimeException("Gemini error $code")
-        val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
-            .getJSONObject("content").getJSONArray("parts")
-        return buildString { for (i in 0 until parts.length()) append(parts.getJSONObject(i).optString("text")) }.trim()
+        if (code !in 200..299) {
+            val resp = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code == 404 || code == 503 || code == 500 || code == 429) throw ModelUnavailable()
+            if (fast && code == 400 && resp.contains("thinking", ignoreCase = true)) throw ThinkingRejected()
+            if (code == 400 || code == 403) throw RuntimeException("Gemini rejected the request. Check your API key and model name")
+            throw RuntimeException("Gemini error $code")
+        }
+        val sb = StringBuilder()
+        conn.inputStream.bufferedReader().useLines { lines ->
+            for (line in lines) {
+                if (!line.startsWith("data:")) continue
+                val parts = JSONObject(line.substring(5).trim()).optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+                for (i in 0 until parts.length()) {
+                    val p = parts.getJSONObject(i)
+                    if (!p.optBoolean("thought")) sb.append(p.optString("text"))
+                }
+                onText(sb.toString())
+            }
+        }
     }
 
     private fun cleanup() {
@@ -160,5 +188,15 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
 
 private val noThinkConfig: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 private class ThinkingRejected : RuntimeException()
+
+private const val PROMPT =
+    "Transcribe this audio verbatim: write down exactly the words the speaker says, word for word, in the order said. " +
+    "The speaker talks casual spoken Burmese (Myanmar), sometimes mixed with English. " +
+    "Do NOT correct, improve, polish, formalize or rephrase anything. Do not fix grammar or what seem like mistakes. " +
+    "Keep colloquial words and particles exactly as spoken (for example ကွာ ဟ နော် လေ ပဲ ဘူး ငါ နင် မင်း) and never swap them for formal or polite forms. " +
+    "Do not add, drop, repeat, reorder or summarize words, and do not translate. " +
+    "Write Burmese in Myanmar Unicode script (never Zawgyi, never romanized), including loanwords said the Burmese way such as ဒီဇိုင်း; " +
+    "write words spoken in English in English letters. " +
+    "Only add ၊ or ။ where the speaker clearly pauses. If there is no speech, output nothing. Output only the transcript."
 
 class ModelUnavailable : RuntimeException("Gemini is busy or over the free limit. Try again in a moment")
