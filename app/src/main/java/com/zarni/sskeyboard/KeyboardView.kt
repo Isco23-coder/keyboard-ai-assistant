@@ -40,6 +40,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     private var rows: List<List<Key>> = emptyList()
     private val dark get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
+    private val fs get() = prefs.fontSize.toFloat()
     private val toolbarH get() = 44 * d
     private val rowH get() = 50 * d * prefs.heightPct / 100f
     private val gap = 4.5f * d
@@ -172,11 +173,11 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
             Codes.SHIFT -> drawIcon(c, if (isShiftOn) R.drawable.ic_shift else R.drawable.ic_shift, cx, cy, fg, isShiftOn && shift == 1)
             Codes.DEL -> drawIcon(c, R.drawable.ic_backspace, cx, cy, fg, false)
             Codes.LANG -> drawIcon(c, R.drawable.ic_globe, cx, cy, fg, false)
-            Codes.ENTER -> if (k.label == "↵") drawIcon(c, R.drawable.ic_enter, cx, cy, fg, false) else label(c, k.label, cx, cy, fg, 15f)
-            Codes.SPACE -> label(c, k.label, cx, cy, if (dark) 0xFF9A9AA0.toInt() else 0xFF6B6B72.toInt(), 13f)
+            Codes.ENTER -> if (k.label == "↵") drawIcon(c, R.drawable.ic_enter, cx, cy, fg, false) else label(c, k.label, cx, cy, fg, fs * 0.75f)
+            Codes.SPACE -> label(c, k.label, cx, cy, if (dark) 0xFF9A9AA0.toInt() else 0xFF6B6B72.toInt(), fs * 0.64f)
             else -> {
                 val big = k.label.length == 1
-                label(c, k.label, cx, cy, fg, if (big) 22f else 14f)
+                label(c, k.label, cx, cy, fg, if (big) fs else fs * 0.68f)
                 k.hint?.let {
                     hintPaint.color = if (dark) 0xFF9A9AA0.toInt() else 0xFF8A8A92.toInt()
                     hintPaint.textSize = 10 * d
@@ -212,7 +213,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
         c.drawRoundRect(left, top, left + total, top + h, 10 * d, 10 * d, fill)
         for (i in popup.indices) {
             if (i == popupSel) { fill.color = accent; c.drawRoundRect(left + i * cell + 3 * d, top + 3 * d, left + (i + 1) * cell - 3 * d, top + h - 3 * d, 8 * d, 8 * d, fill) }
-            label(c, popup[i], left + i * cell + cell / 2, top + h / 2, if (i == popupSel) Color.WHITE else keyFg, 22f)
+            label(c, popup[i], left + i * cell + cell / 2, top + h / 2, if (i == popupSel) Color.WHITE else keyFg, fs + 2f)
         }
         popupLeft = left; popupCell = cell
     }

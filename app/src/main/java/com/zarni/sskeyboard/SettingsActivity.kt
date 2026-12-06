@@ -66,6 +66,16 @@ class SettingsActivity : Activity() {
         rg.setOnCheckedChangeListener { _, id -> prefs.haptic = id - 100; rg.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) }
         col.addView(rg)
 
+        val fsLabel = title("Key font size: ${prefs.fontSize}")
+        col.addView(fsLabel)
+        col.addView(SeekBar(this).apply {
+            max = 12; progress = prefs.fontSize - 14
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) { prefs.fontSize = 14 + v; fsLabel.text = "Key font size: ${14 + v}" }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
         col.addView(title("Key height"))
         col.addView(SeekBar(this).apply {
             max = 40; progress = prefs.heightPct - 80

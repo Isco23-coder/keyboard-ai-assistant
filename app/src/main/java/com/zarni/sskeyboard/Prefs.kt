@@ -52,6 +52,9 @@ class Prefs(ctx: Context) {
     var lang: String
         get() = plain.getString("lang", "EN") ?: "EN"
         set(v) = plain.edit().putString("lang", v).apply()
+    var fontSize: Int
+        get() = plain.getInt("font_size", 19)
+        set(v) = plain.edit().putInt("font_size", v).apply()
     var heightPct: Int
         get() = plain.getInt("height", 100)
         set(v) = plain.edit().putInt("height", v).apply()
