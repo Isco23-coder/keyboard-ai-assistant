@@ -63,11 +63,13 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     private var spaceDragged = false
     private var lastCursorX = 0f
     private var repeating = false
+    private var pointer = -1          // id of the finger that owns `down`
 
     private val longPress = Runnable {
         val k = down ?: return@Runnable
         if (k.popups.isNotEmpty()) {
-            popup = k.popups; popupKey = k; popupSel = 0
+            // The corner number comes first, then the key's accents, so e/i/o/u/y still give 3/8/9/7/6.
+            popup = listOfNotNull(k.hint) + k.popups; popupKey = k; popupSel = 0
             listener.onLongPressHaptic(); invalidate()
         } else if (k.code == Codes.SPACE) {
             listener.onLongPressHaptic()
@@ -265,37 +267,69 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
         return if (bd < gap * 1.6f) best else null
     }
 
+    /** A finger lands on a key: it becomes the key being pressed. */
+    private fun press(x: Float, y: Float, id: Int) {
+        downX = x; lastCursorX = x; spaceDragged = false; repeating = false
+        val k = keyAt(x, y) ?: return
+        down = k; pointer = id; listener.onPress()
+        handler.postDelayed(longPress, 380)
+        if (k.code == Codes.DEL) handler.postDelayed(repeat, 380)
+        invalidate()
+    }
+
+    /** The finger owning `down` lifts (or another finger lands first): type the key. */
+    private fun release() {
+        handler.removeCallbacks(longPress); handler.removeCallbacks(repeat)
+        val k = down; down = null; pointer = -1
+        if (k != null) {
+            if (popup.isNotEmpty() && popupSel >= 0) listener.onText(popup[popupSel])
+            else if (!spaceDragged && !repeating) fire(k)
+        }
+        popup = emptyList(); popupKey = null; popupSel = -1
+        invalidate()
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; lastCursorX = e.x; spaceDragged = false; repeating = false
                 if (e.y < toolbarH) {
                     downToolbar = toolIds.indices.firstOrNull { toolRect(it).contains(e.x, e.y) } ?: -1
                     if (downToolbar >= 0) listener.onPress()
                     return true
                 }
-                val k = keyAt(e.x, e.y) ?: return true
-                down = k; listener.onPress()
-                handler.postDelayed(longPress, 380)
-                if (k.code == Codes.DEL) handler.postDelayed(repeat, 380)
-                invalidate()
+                press(e.x, e.y, e.getPointerId(0))
+            }
+            // Fast two-thumb typing: a second finger lands before the first lifts. Type the first key
+            // now and follow the new finger, instead of dropping the second key.
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (downToolbar >= 0) return true
+                val i = e.actionIndex
+                if (e.getY(i) < toolbarH) return true
+                if (down != null && popup.isEmpty() && !spaceDragged && !repeating) release()
+                else if (down != null) return true     // first finger is choosing a popup or moving the cursor
+                press(e.getX(i), e.getY(i), e.getPointerId(i))
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (e.getPointerId(e.actionIndex) == pointer) release()
             }
             MotionEvent.ACTION_MOVE -> {
                 val k = down ?: return true
+                val pi = e.findPointerIndex(pointer).takeIf { it >= 0 } ?: return true
+                val ex = e.getX(pi); val ey = e.getY(pi)
                 if (popup.isNotEmpty()) {
-                    val idx = ((e.x - popupLeft) / popupCell).toInt().coerceIn(0, popup.size - 1)
+                    val idx = ((ex - popupLeft) / popupCell).toInt().coerceIn(0, popup.size - 1)
                     if (idx != popupSel) { popupSel = idx; invalidate() }
                 } else if (k.code == Codes.SPACE) {
-                    if (abs(e.x - downX) > 16 * d || spaceDragged) {
+                    if (abs(ex - downX) > 16 * d || spaceDragged) {
                         spaceDragged = true; handler.removeCallbacks(longPress)
                         val step = 14 * d
-                        while (abs(e.x - lastCursorX) >= step) {
-                            val dir = if (e.x > lastCursorX) 1 else -1
+                        while (abs(ex - lastCursorX) >= step) {
+                            val dir = if (ex > lastCursorX) 1 else -1
                             listener.onCursorMove(dir); lastCursorX += dir * step
                         }
                     }
-                } else if (k.code != Codes.DEL && !k.contains(e.x, e.y) && (e.y < k.t - rowH || abs(e.x - (k.l + k.r) / 2) > rowH * 1.4f)) {
+                } else if (k.code != Codes.DEL && !k.contains(ex, ey) && (ey < k.t - rowH || abs(ex - (k.l + k.r) / 2) > rowH * 1.4f)) {
                     handler.removeCallbacks(longPress)
                 }
             }
@@ -306,17 +340,12 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
                     if (toolRect(i).contains(e.x, e.y)) listener.onToolbar(toolIds[i])
                     return true
                 }
-                val k = down; down = null
-                if (k != null) {
-                    if (popup.isNotEmpty() && popupSel >= 0) listener.onText(popup[popupSel])
-                    else if (!spaceDragged && !repeating) fire(k)
-                }
-                popup = emptyList(); popupKey = null; popupSel = -1
-                invalidate()
+                if (e.getPointerId(e.actionIndex) == pointer) release()
+                else { down = null; pointer = -1; popup = emptyList(); popupKey = null; popupSel = -1; invalidate() }
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPress); handler.removeCallbacks(repeat)
-                down = null; downToolbar = -1; popup = emptyList(); popupKey = null; invalidate()
+                down = null; pointer = -1; downToolbar = -1; popup = emptyList(); popupKey = null; invalidate()
             }
         }
         return true

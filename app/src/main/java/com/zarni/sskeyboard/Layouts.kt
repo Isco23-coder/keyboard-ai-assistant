@@ -73,8 +73,10 @@ object Layouts {
     private fun myRow(s: String) = s.map { mk(it.toString()) }
 
     /** Myanmar Unicode letters: page 1 = common letters and vowel signs, page 2 (Shift) = the rest. */
-    private fun myLetters(upper: Boolean): List<List<Key>> = if (!upper) listOf(
-        myRow("ဆတနမအပကငသစရ"),
+    private fun myLetters(upper: Boolean, hints: Boolean): List<List<Key>> = if (!upper) listOf(
+        // Without the number row, the top row carries Burmese digits as long-press hints (as Samsung does).
+        if (hints) myRow("ဆတနမအပကငသစရ").mapIndexed { i, k -> Key(k.label, popups = k.popups, hint = myDigits.getOrNull(i)?.toString()) }
+        else myRow("ဆတနမအပကငသစရ"),
         myRow("ေျိ်ွ့ြုူးယ"),
         listOf(Key("", Codes.SHIFT, 1.5f, function = true)) + myRow("ဖထခလဘညာ္") + listOf(Key("", Codes.DEL, 1.5f, function = true)))
     else listOf(
@@ -89,7 +91,7 @@ object Layouts {
         val rows = mutableListOf<List<Key>>()
         if (numberRow && layer == Layer.LETTERS) rows += if (my) myNumberRow() else numberRow()
         when (layer) {
-            Layer.LETTERS -> if (my) rows += myLetters(upper) else {
+            Layer.LETTERS -> if (my) rows += myLetters(upper, !numberRow) else {
                 fun c(s: String) = if (upper) s.uppercase() else s
                 val h = if (numberRow) null else "1234567890"
                 rows += row(c("qwertyuiop"), h).map { if (upper) Key(it.label, 0, 1f, it.popups.map { p -> p.uppercase() }, it.hint) else it }

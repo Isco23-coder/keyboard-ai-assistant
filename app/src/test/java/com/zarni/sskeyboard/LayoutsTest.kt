@@ -136,3 +136,15 @@ class WordSpacesTest {
         assertEquals("၁၂ခု", MyanmarText.removeWordSpaces("၁၂ ခု"))
     }
 }
+
+class HintsTest {
+    @Test fun burmeseDigitsWithoutNumberRow() {
+        val r = Layouts.build(Layer.LETTERS, false, false, "Go", "m", "MY", true)
+        assertEquals("၁", r[0][0].hint); assertEquals("၀", r[0][9].hint)
+        assertNull(Layouts.build(Layer.LETTERS, false, true, "Go", "m", "MY", true)[1][0].hint)
+    }
+    @Test fun accentKeysKeepTheirNumber() {
+        val e = Layouts.build(Layer.LETTERS, false, false, "Go", "English")[0].first { it.label == "e" }
+        assertEquals("3", e.hint); assertTrue(e.popups.isNotEmpty())   // long-press shows hint first, then accents
+    }
+}

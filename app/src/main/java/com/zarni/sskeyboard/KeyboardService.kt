@@ -63,7 +63,8 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         kb.voiceEnabled = !passwordField
-        kb.actionLabel = when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
+        // Apps that want Enter to add a new line set NO_ENTER_ACTION; then show the return arrow, not "Send".
+        kb.actionLabel = if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) "↵" else when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
             EditorInfo.IME_ACTION_SEARCH -> "Search"
             EditorInfo.IME_ACTION_GO -> "Go"
             EditorInfo.IME_ACTION_SEND -> "Send"
@@ -81,7 +82,16 @@ class KeyboardService : InputMethodService(), KeyboardListener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        if (voice.isRecording) { voice.cancel(); kb.recording = false }
+        // Drop any voice result still on its way, so it can't be typed into whatever app comes next.
+        voice.cancel(); kb.recording = false; voiceRound++
+        pendingE = 0
+    }
+
+    // 5: if the cursor moves for any reason other than our own typing, a waiting ေ no longer belongs
+    // to the next consonant.
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candStart: Int, candEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd)
+        if (newSelStart != newSelEnd || newSelStart < oldSelStart || newSelStart - oldSelStart > 2) pendingE = 0
     }
 
     // ---- KeyboardListener ----
@@ -158,6 +168,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     }
 
     override fun onCursorMove(delta: Int) {
+        pendingE = 0
         sendDownUpKeyEvents(if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
         haptics.keyDown(kb, if (prefs.haptic == 0) 0 else 2)
     }
@@ -198,13 +209,16 @@ class KeyboardService : InputMethodService(), KeyboardListener {
 
     private fun showVoice(text: String) { currentInputConnection?.setComposingText(MyanmarText.removeWordSpaces(text), 1) }
 
+    private var voiceRound = 0
+
     private fun finishVoice() {
         kb.recording = false; kb.invalidate()
         toast("Transcribing…")
+        val round = voiceRound
         voice.stop(
-            onPartial = { showVoice(it) },
-            onText = { text -> currentInputConnection?.apply { setComposingText(MyanmarText.removeWordSpaces(text), 1); finishComposingText() }; refreshShift() },
-            onError = { currentInputConnection?.apply { setComposingText("", 1); finishComposingText() }; toast(it) })
+            onPartial = { if (round == voiceRound) showVoice(it) },
+            onText = { text -> if (round == voiceRound) { currentInputConnection?.apply { setComposingText(MyanmarText.removeWordSpaces(text), 1); finishComposingText() }; refreshShift() } },
+            onError = { if (round == voiceRound) { currentInputConnection?.apply { setComposingText("", 1); finishComposingText() }; toast(it) } })
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
