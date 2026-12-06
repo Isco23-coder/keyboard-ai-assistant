@@ -79,7 +79,7 @@ object Layouts {
         listOf(Key("", Codes.SHIFT, 1.5f, function = true)) + myRow("ဖထခလဘညာ့") + listOf(Key("", Codes.DEL, 1.5f, function = true)))
     else listOf(
         myRow("ဧဝဂဟဒဓဗဌဥဏဈ"),
-        myRow("၏ှီံဲဉဦ၍ဩဪ၌"),
+        myRow("၏ဳီံဲဉဦ၍၌ဩဪ"),
         listOf(Key("", Codes.SHIFT, 1.5f, function = true)) + myRow("ဋဍဎဇဃဠ") +
             listOf(Key("၊", popups = myAlt["၊"].orEmpty()), Key("။", popups = myAlt["။"].orEmpty())) +
             listOf(Key("", Codes.DEL, 1.5f, function = true)))
