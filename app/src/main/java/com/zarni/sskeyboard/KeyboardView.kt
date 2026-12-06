@@ -33,6 +33,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     var shift = 0            // 0 off, 1 one-shot, 2 caps lock
     var actionLabel = "↵"
     var languageLabel = "English"
+    var lang = "EN"
     var recording = false
     var voiceEnabled = true
 
@@ -86,7 +87,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
 
     fun setLayer(l: Layer) { layer = l; rebuild(); invalidate() }
     fun rebuild() {
-        rows = Layouts.build(layer, shift != 0, prefs.numberRow, actionLabel, languageLabel)
+        rows = Layouts.build(layer, shift != 0, prefs.numberRow, actionLabel, languageLabel, lang, prefs.burmese)
         layoutKeys(width.toFloat())
         requestLayout(); invalidate()
     }
@@ -122,7 +123,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     }
 
     // Samsung-like palette (light / dark)
-    private val bg get() = if (dark) 0xFF1C1C1E.toInt() else 0xFFD9DCE2.toInt()
+    private val bg get() = if (dark) 0xFF000000.toInt() else 0xFFD9DCE2.toInt()
     private val keyBg get() = if (dark) 0xFF48484A.toInt() else 0xFFFFFFFF.toInt()
     private val fnBg get() = if (dark) 0xFF2C2C2E.toInt() else 0xFFBFC3CC.toInt()
     private val keyFg get() = if (dark) 0xFFF2F2F7.toInt() else 0xFF1B1B1F.toInt()
@@ -130,9 +131,11 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
 
     override fun onDraw(c: Canvas) {
         c.drawColor(bg)
+        if (dark) { fill.color = 0xFF161616.toInt(); c.drawRect(0f, 0f, width.toFloat(), toolbarH, fill) }
         // toolbar
         for (i in toolIds.indices) {
             val r = toolRect(i)
+            if (dark) { fill.color = 0xFF2A2A2C.toInt(); c.drawCircle(r.centerX(), r.centerY(), 19 * d, fill) }
             val dr = icon(toolRes[i])
             val tint = if (toolIds[i] == Tool.MIC && recording) 0xFFE53935.toInt() else keyFg
             dr.setTint(tint)
@@ -158,12 +161,17 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
         }
         if (pressed) fill.color = blend(fill.color, if (dark) Color.WHITE else Color.BLACK, 0.16f)
         val rad = 7 * d
-        c.drawRoundRect(k.l, k.t, k.r, k.b, rad, rad, fill)
+        if (!dark || pressed) c.drawRoundRect(k.l, k.t, k.r, k.b, rad, rad, fill)
         val cx = (k.l + k.r) / 2; val cy = (k.t + k.b) / 2
-        val fg = if (isEnter || (isShiftOn && shift == 2)) Color.WHITE else keyFg
+        val fg = when {
+            dark && (isEnter || isShiftOn) -> accent
+            isEnter || (isShiftOn && shift == 2) -> Color.WHITE
+            else -> keyFg
+        }
         when (k.code) {
             Codes.SHIFT -> drawIcon(c, if (isShiftOn) R.drawable.ic_shift else R.drawable.ic_shift, cx, cy, fg, isShiftOn && shift == 1)
             Codes.DEL -> drawIcon(c, R.drawable.ic_backspace, cx, cy, fg, false)
+            Codes.LANG -> drawIcon(c, R.drawable.ic_globe, cx, cy, fg, false)
             Codes.ENTER -> if (k.label == "↵") drawIcon(c, R.drawable.ic_enter, cx, cy, fg, false) else label(c, k.label, cx, cy, fg, 15f)
             Codes.SPACE -> label(c, k.label, cx, cy, if (dark) 0xFF9A9AA0.toInt() else 0xFF6B6B72.toInt(), 13f)
             else -> {

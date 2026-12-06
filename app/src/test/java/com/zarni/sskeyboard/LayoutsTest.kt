@@ -43,3 +43,24 @@ class LayoutsTest {
         assertTrue(a.popups.contains("é").not() && a.popups.contains("à"))
     }
 }
+
+class BurmeseLayoutTest {
+    private fun letters(rows: List<List<Key>>) = rows.flatten().filter { it.code == 0 && it.label.isNotEmpty() }.joinToString("") { it.label }
+    @Test fun page1HasCoreLettersAndBurmeseDigits() {
+        val r = Layouts.build(Layer.LETTERS, false, true, "Go", "မြန်မာ", "MY", true)
+        assertEquals("၁၂၃၄၅၆၇၈၉၀", r[0].joinToString("") { it.label })
+        assertTrue(letters(r).contains("ဆတနမအပကငသစ"))
+        assertEquals(Codes.LANG, r.last().first { it.code == Codes.LANG }.code)
+        assertEquals("။", r.last()[r.last().size - 2].label)
+    }
+    @Test fun allThirtyThreeConsonantsReachable() {
+        val all = letters(Layouts.build(Layer.LETTERS, false, true, "Go", "m", "MY", true)) +
+                  letters(Layouts.build(Layer.LETTERS, true, true, "Go", "m", "MY", true))
+        for (c in "ကခဂဃငစဆဇဈဉညဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ") assertTrue("missing $c", all.contains(c))
+        for (v in "ေျိ်ါ့ြုူးှီ္ံဲွ") assertTrue("missing sign $v", all.contains(v))
+    }
+    @Test fun englishUnaffected() {
+        val r = Layouts.build(Layer.LETTERS, false, true, "Go", "English", "EN", false)
+        assertTrue(r.last().none { it.code == Codes.LANG })
+    }
+}

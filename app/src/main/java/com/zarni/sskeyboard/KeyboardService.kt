@@ -72,6 +72,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             else -> "↵"
         }
         hidePanels()
+        applyLang(if (prefs.burmese) prefs.lang else "EN")
         kb.shift = 0
         kb.setLayer(if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) Layer.SYMBOLS1 else Layer.LETTERS)
         kb.afterCommit(shouldAutoCap())
@@ -118,7 +119,13 @@ class KeyboardService : InputMethodService(), KeyboardListener {
                 refreshShift()
             }
             Codes.EMOJI -> showEmoji()
+            Codes.LANG -> { applyLang(if (kb.lang == "EN") "MY" else "EN"); kb.shift = 0; kb.rebuild() }
         }
+    }
+
+    private fun applyLang(l: String) {
+        kb.lang = l; prefs.lang = l
+        kb.languageLabel = if (l == "MY") "မြန်မာ" else "English"
     }
 
     override fun onCursorMove(delta: Int) {
@@ -137,7 +144,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
 
     // ---- auto-capitalisation ----
     private fun shouldAutoCap(): Boolean {
-        if (!prefs.autoCap) return false
+        if (!prefs.autoCap || kb.lang == "MY") return false
         val ei = currentInputEditorInfo ?: return false
         if (ei.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
         return (currentInputConnection?.getCursorCapsMode(ei.inputType) ?: 0) != 0

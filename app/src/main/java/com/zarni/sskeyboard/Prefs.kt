@@ -46,6 +46,12 @@ class Prefs(ctx: Context) {
     var doubleSpacePeriod: Boolean
         get() = plain.getBoolean("dsp", true)
         set(v) = plain.edit().putBoolean("dsp", v).apply()
+    var burmese: Boolean
+        get() = plain.getBoolean("burmese", true)
+        set(v) = plain.edit().putBoolean("burmese", v).apply()
+    var lang: String
+        get() = plain.getString("lang", "EN") ?: "EN"
+        set(v) = plain.edit().putString("lang", v).apply()
     var heightPct: Int
         get() = plain.getInt("height", 100)
         set(v) = plain.edit().putInt("height", v).apply()

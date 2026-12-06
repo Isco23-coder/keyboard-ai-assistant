@@ -9,6 +9,7 @@ object Codes {
     const val SYM2 = -6     // 1/2 -> 2/2
     const val SYM1 = -7     // 2/2 -> 1/2
     const val EMOJI = -8
+    const val LANG = -9
     const val SPACE = 32
 }
 
@@ -62,11 +63,33 @@ object Layouts {
 
     fun numberRow() = "1234567890".map { Key(it.toString(), popups = alt[it.toString()].orEmpty()) }
 
-    fun build(layer: Layer, upper: Boolean, numberRow: Boolean, action: String, langLabel: String): List<List<Key>> {
+    private val myDigits = "၁၂၃၄၅၆၇၈၉၀"
+    private fun myNumberRow() = myDigits.mapIndexed { i, c -> Key(c.toString(), popups = listOf("1234567890"[i].toString())) }
+    private val myAlt = mapOf(
+        "ာ" to listOf("ါ"), "ဥ" to listOf("ဦ"), "၍" to listOf("၎", "၏"),
+        "။" to listOf("၊", "!", "?", ":", ";", "…", "-", "\"", "'"),
+        "၊" to listOf("။", ",", ".", "!", "?"))
+    private fun mk(c: String) = Key(c, popups = myAlt[c].orEmpty())
+    private fun myRow(s: String) = s.map { mk(it.toString()) }
+
+    /** Myanmar Unicode letters: page 1 = common letters and vowel signs, page 2 (Shift) = the rest. */
+    private fun myLetters(upper: Boolean): List<List<Key>> = if (!upper) listOf(
+        myRow("ဆတနမအပကငသစရ"),
+        myRow("ေျိ်ွ့ြုူးယ"),
+        listOf(Key("", Codes.SHIFT, 1.3f, function = true)) + myRow("ဖထခလဘညာှ") + listOf(Key("", Codes.DEL, 1.3f, function = true)))
+    else listOf(
+        myRow("ဧဝဂဟဒဓဗဌဥဏဈ"),
+        myRow("၏ှီံဲဉဦ၍ဩဪ၌"),
+        listOf(Key("", Codes.SHIFT, 1.3f, function = true)) + myRow("ါ္ဿဇဃဋဍဎဠ") +
+            listOf(Key("ဣ", popups = listOf("ဤ", "၎"))) + listOf(Key("", Codes.DEL, 1.3f, function = true)))
+
+    fun build(layer: Layer, upper: Boolean, numberRow: Boolean, action: String, langLabel: String,
+              lang: String = "EN", globe: Boolean = false): List<List<Key>> {
+        val my = lang == "MY"
         val rows = mutableListOf<List<Key>>()
-        if (numberRow && layer == Layer.LETTERS) rows += numberRow()
+        if (numberRow && layer == Layer.LETTERS) rows += if (my) myNumberRow() else numberRow()
         when (layer) {
-            Layer.LETTERS -> {
+            Layer.LETTERS -> if (my) rows += myLetters(upper) else {
                 fun c(s: String) = if (upper) s.uppercase() else s
                 val h = if (numberRow) null else "1234567890"
                 rows += row(c("qwertyuiop"), h).map { if (upper) Key(it.label, 0, 1f, it.popups.map { p -> p.uppercase() }, it.hint) else it }
@@ -88,10 +111,14 @@ object Layouts {
             }
         }
         val bottom = mutableListOf<Key>()
-        bottom += if (layer == Layer.LETTERS) Key("?123", Codes.SYM, 1.5f, function = true) else Key("ABC", Codes.ABC, 1.5f, function = true)
-        bottom += Key(",", popups = alt[","].orEmpty(), weight = 1f, function = true)
-        bottom += Key(langLabel, Codes.SPACE, 4.6f)
-        bottom += Key(".", popups = alt["."].orEmpty(), weight = 1f, function = true)
+        bottom += if (layer == Layer.LETTERS) Key("!#1", Codes.SYM, 1.5f, function = true) else Key("ABC", Codes.ABC, 1.5f, function = true)
+        val myMode = my && layer == Layer.LETTERS
+        bottom += if (myMode) Key("၊", popups = myAlt["၊"].orEmpty(), weight = 1f, function = true)
+                  else Key(",", popups = alt[","].orEmpty(), weight = 1f, function = true)
+        if (globe) bottom += Key("", Codes.LANG, 1f, function = true)
+        bottom += Key(langLabel, Codes.SPACE, if (globe) 3.6f else 4.6f)
+        bottom += if (myMode) Key("။", popups = myAlt["။"].orEmpty(), weight = 1f, function = true)
+                  else Key(".", popups = alt["."].orEmpty(), weight = 1f, function = true)
         bottom += Key(action, Codes.ENTER, 1.5f, function = true)
         rows += bottom
         return rows
