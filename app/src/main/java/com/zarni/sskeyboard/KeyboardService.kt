@@ -1,0 +1,212 @@
+package com.zarni.sskeyboard
+
+import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.inputmethodservice.InputMethodService
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+class KeyboardService : InputMethodService(), KeyboardListener {
+    private lateinit var prefs: Prefs
+    private lateinit var haptics: Haptics
+    private lateinit var voice: GeminiVoice
+    private lateinit var kb: KeyboardView
+    private lateinit var root: FrameLayout
+    private var emoji: EmojiPanel? = null
+    private var clipPanel: ScrollView? = null
+    private val clips = ArrayDeque<String>()
+    private var lastSpaceAt = 0L
+    private var passwordField = false
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this); haptics = Haptics(this); voice = GeminiVoice(this, prefs)
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener {
+            val t = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()
+            if (!t.isNullOrBlank()) { clips.remove(t); clips.addFirst(t); while (clips.size > 20) clips.removeLast() }
+        }
+    }
+
+    override fun onCreateInputView(): View {
+        kb = KeyboardView(this, this, prefs)
+        root = FrameLayout(this)
+        root.addView(kb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        kb.contentDescription = "SS Keyboard"
+        kb.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+            v.setPadding(0, 0, 0, nav)
+            insets
+        }
+        kb.rebuild()
+        return root
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        passwordField = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        kb.voiceEnabled = !passwordField
+        kb.actionLabel = when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_SEARCH -> "Search"
+            EditorInfo.IME_ACTION_GO -> "Go"
+            EditorInfo.IME_ACTION_SEND -> "Send"
+            EditorInfo.IME_ACTION_NEXT -> "Next"
+            EditorInfo.IME_ACTION_DONE -> "Done"
+            else -> "↵"
+        }
+        hidePanels()
+        kb.shift = 0
+        kb.setLayer(if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) Layer.SYMBOLS1 else Layer.LETTERS)
+        kb.afterCommit(shouldAutoCap())
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        if (voice.isRecording) { voice.cancel(); kb.recording = false }
+    }
+
+    // ---- KeyboardListener ----
+    override fun onPress() { haptics.keyDown(kb, prefs.haptic) }
+    override fun onLongPressHaptic() { haptics.longPress(kb, prefs.haptic) }
+
+    override fun onText(s: String) {
+        val ic = currentInputConnection ?: return
+        if (s == " ") {
+            val now = System.currentTimeMillis()
+            if (prefs.doubleSpacePeriod && now - lastSpaceAt < 450 && ic.getTextBeforeCursor(2, 0)?.matches(Regex("[A-Za-z0-9] ")) == true) {
+                ic.deleteSurroundingText(1, 0); ic.commitText(". ", 1); lastSpaceAt = 0; refreshShift(); return
+            }
+            lastSpaceAt = now
+        } else lastSpaceAt = 0
+        // Samsung-style: drop the space before closing punctuation typed right after a space-ended word.
+        ic.commitText(s, 1)
+        kb.consumeOneShot(); refreshShift()
+    }
+
+    override fun onCode(code: Int) {
+        val ic = currentInputConnection ?: return
+        when (code) {
+            Codes.DEL -> {
+                val sel = ic.getSelectedText(0)
+                if (!sel.isNullOrEmpty()) ic.commitText("", 1)
+                else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                refreshShift()
+            }
+            Codes.ENTER -> {
+                val ei = currentInputEditorInfo
+                val action = ei.imeOptions and EditorInfo.IME_MASK_ACTION
+                if (ei.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0 || action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED)
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                else ic.performEditorAction(action)
+                refreshShift()
+            }
+            Codes.EMOJI -> showEmoji()
+        }
+    }
+
+    override fun onCursorMove(delta: Int) {
+        sendDownUpKeyEvents(if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+        haptics.keyDown(kb, if (prefs.haptic == 0) 0 else 2)
+    }
+
+    override fun onToolbar(id: Int) {
+        when (id) {
+            Tool.EMOJI -> showEmoji()
+            Tool.CLIP -> showClipboard()
+            Tool.MIC -> toggleVoice()
+            Tool.SETTINGS, Tool.MORE -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    // ---- auto-capitalisation ----
+    private fun shouldAutoCap(): Boolean {
+        if (!prefs.autoCap) return false
+        val ei = currentInputEditorInfo ?: return false
+        if (ei.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        return (currentInputConnection?.getCursorCapsMode(ei.inputType) ?: 0) != 0
+    }
+    private fun refreshShift() { kb.afterCommit(shouldAutoCap()) }
+
+    // ---- voice (Gemini) ----
+    private fun toggleVoice() {
+        if (passwordField) { toast("Voice is off in password fields"); return }
+        if (voice.isRecording) {
+            kb.recording = false; kb.invalidate()
+            toast("Transcribing…")
+            voice.stopAndTranscribe(
+                onText = { text -> currentInputConnection?.commitText(text, 1); refreshShift() },
+                onError = { toast(it) })
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            toast("Allow microphone access first")
+            startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("ask_mic", true))
+            return
+        }
+        if (prefs.apiKey.isBlank()) { toast("Add your Gemini API key in SS Keyboard settings"); return }
+        if (voice.start()) { kb.recording = true; kb.invalidate(); toast("Listening… tap the mic to finish") }
+        else toast("Couldn't start the microphone")
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    // ---- panels ----
+    private fun showEmoji() {
+        hidePanels()
+        val h = kb.height
+        val p = emoji ?: EmojiPanel(this, prefs,
+            onPick = { s -> currentInputConnection?.commitText(s, 1) },
+            onBack = { hidePanels() },
+            onDelete = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }).also { emoji = it }
+        p.refreshRecents(); p.select("Smileys")
+        root.addView(p, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        kb.visibility = View.INVISIBLE
+    }
+
+    private fun showClipboard() {
+        hidePanels()
+        val d = resources.displayMetrics.density
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val fg = if (dark) 0xFFF2F2F7.toInt() else 0xFF1B1B1F.toInt()
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), 0) }
+        col.addView(TextView(this).apply {
+            text = "Clipboard   ·   Back"; setTextColor(fg); textSize = 15f; setPadding(0, 0, 0, (10 * d).toInt())
+            setOnClickListener { hidePanels() }
+        })
+        if (clips.isEmpty()) col.addView(TextView(this).apply { text = "Copied text will show up here."; setTextColor(fg); alpha = 0.6f })
+        for (c in clips) col.addView(TextView(this).apply {
+            text = c; maxLines = 3; setTextColor(fg); textSize = 15f
+            setBackgroundColor(if (dark) 0xFF2C2C2E.toInt() else 0xFFFFFFFF.toInt())
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (6 * d).toInt() }
+            setOnClickListener { currentInputConnection?.commitText(c, 1); hidePanels() }
+        })
+        val sv = ScrollView(this).apply { setBackgroundColor(if (dark) 0xFF1C1C1E.toInt() else 0xFFD9DCE2.toInt()); addView(col) }
+        clipPanel = sv
+        root.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kb.height))
+        kb.visibility = View.INVISIBLE
+    }
+
+    private fun hidePanels() {
+        emoji?.let { root.removeView(it) }
+        clipPanel?.let { root.removeView(it); clipPanel = null }
+        kb.visibility = View.VISIBLE
+    }
+}
