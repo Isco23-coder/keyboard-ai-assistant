@@ -195,7 +195,15 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
                         pcm.size < VoiceClip.MIN_BYTES -> onError("Too short. Hold on a moment longer")
                         leveled == null -> onError(DID_NOT_HEAR)                 // silence: send nothing
                         text.isNotEmpty() && !VoiceClip.looksLikeLoop(text) && !VoiceClip.foreignScript(text) -> onText(text)
-                        else -> batch.transcribe(VoiceClip.wav(leveled.pcm), "audio/wav", onPartial, heard, onError)
+                        // Lossless FLAC: Gemini gets exactly the same audio as WAV, about a third smaller.
+                        // (Lossy AAC made Gemini change words on the user's phone.)
+                        else -> thread {
+                            val flac = try { FlacEncoder.encode(leveled.pcm) } catch (e: Exception) { null }
+                            main.post {
+                                if (flac != null) batch.transcribe(flac, "audio/flac", onPartial, heard, onError)
+                                else batch.transcribe(VoiceClip.wav(leveled.pcm), "audio/wav", onPartial, heard, onError)
+                            }
+                        }
                     }
                 }
             }

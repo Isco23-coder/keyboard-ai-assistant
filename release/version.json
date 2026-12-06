@@ -1,1 +1,1 @@
-{"versionCode":21,"versionName":"0.21","sha256":"97e9e8eed2dc042ec21c922050c7ecf900a3e9a7cd0ace52ef40ed8a656c6750","notes":"Voice: back to uncompressed audio for accurate Burmese"}
+{"versionCode":22,"versionName":"0.22","sha256":"bad5fbd9c0665a785c89c9048f0616054603dc9c72801117b46dbb683b4f1670","notes":"Faster voice upload with lossless FLAC (same audio as before)"}

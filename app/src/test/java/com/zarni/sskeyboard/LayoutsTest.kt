@@ -108,3 +108,22 @@ class AdtsTest {
         assertEquals(listOf(0xFF, 0xF1, 0x60, 0x40, 0x19, 0xFF, 0xFC), h)
     }
 }
+
+class FlacTest {
+    @Test fun encodesWithHeaderAndShrinks() {
+        val n = 16000 * 3 + 123
+        val pcm = ByteArray(n * 2)
+        val rnd = java.util.Random(1)
+        for (i in 0 until n) {
+            val v = (8000 * Math.sin(i * 0.05) + 3000 * Math.sin(i * 0.31) + rnd.nextGaussian() * 200).toInt().coerceIn(-32768, 32767)
+            pcm[i * 2] = v.toByte(); pcm[i * 2 + 1] = (v shr 8).toByte()
+        }
+        val f = FlacEncoder.encode(pcm)
+        assertEquals("fLaC", String(f, 0, 4))
+        assertTrue("size ${f.size}", f.size < pcm.size * 3 / 4)
+        // For checking with a real decoder outside the unit test run.
+        System.getenv("FLAC_OUT")?.let { java.io.File(it).apply { mkdirs() }
+            java.io.File(it, "synthetic.raw").writeBytes(pcm); java.io.File(it, "synthetic.flac").writeBytes(f)
+            System.getenv("FLAC_IN")?.let { inp -> java.io.File(it, "speech.flac").writeBytes(FlacEncoder.encode(java.io.File(inp).readBytes())) } }
+    }
+}
