@@ -37,7 +37,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     var recording = false
     var voiceEnabled = true
 
-    private var rows: List<List<Key>> = emptyList()
+    internal var rows: List<List<Key>> = emptyList(); private set
     private val dark get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     private val fs get() = prefs.fontSize.toFloat()

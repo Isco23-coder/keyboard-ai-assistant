@@ -30,6 +30,21 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     private var lastSpaceAt = 0L
     private var passwordField = false
 
+    // Tests drive the keyboard against a real text field through these; on a phone they are the system's.
+    internal var testConnection: android.view.inputmethod.InputConnection? = null
+    internal var testEditorInfo: EditorInfo? = null
+    private val conn get() = testConnection ?: currentInputConnection
+    private val editorInfo get() = testEditorInfo ?: currentInputEditorInfo
+    internal val keyboardView get() = kb
+
+    internal var testKeySink: ((KeyEvent) -> Unit)? = null   // where key events go in tests (the text field)
+
+    private fun sendKey(code: Int) {
+        val sink = testKeySink
+        if (sink == null) { sendDownUpKeyEvents(code); return }
+        sink(KeyEvent(KeyEvent.ACTION_DOWN, code)); sink(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this); haptics = Haptics(this); voice = GeminiLive(prefs, GeminiVoice(prefs))
@@ -99,7 +114,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     override fun onLongPressHaptic() { haptics.longPress(kb, prefs.haptic) }
 
     override fun onText(s: String) {
-        val ic = currentInputConnection ?: return
+        val ic = conn ?: return
         if (s == " ") {
             val now = System.currentTimeMillis()
             if (prefs.doubleSpacePeriod && now - lastSpaceAt < 450 && ic.getTextBeforeCursor(2, 0)?.matches(Regex("[A-Za-z0-9] ")) == true) {
@@ -137,20 +152,20 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     }
 
     override fun onCode(code: Int) {
-        val ic = currentInputConnection ?: return
+        val ic = conn ?: return
         pendingE = 0
         when (code) {
             Codes.DEL -> {
                 val sel = ic.getSelectedText(0)
                 if (!sel.isNullOrEmpty()) ic.commitText("", 1)
-                else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                else sendKey(KeyEvent.KEYCODE_DEL)
                 kb.post { refreshShift() }   // after the app has applied the delete
             }
             Codes.ENTER -> {
-                val ei = currentInputEditorInfo
+                val ei = editorInfo
                 val action = ei.imeOptions and EditorInfo.IME_MASK_ACTION
                 if (ei.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0 || action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED)
-                    sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                    sendKey(KeyEvent.KEYCODE_ENTER)
                 else ic.performEditorAction(action)
                 refreshShift()
             }
@@ -169,7 +184,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
 
     override fun onCursorMove(delta: Int) {
         pendingE = 0
-        sendDownUpKeyEvents(if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+        sendKey(if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
         haptics.keyDown(kb, if (prefs.haptic == 0) 0 else 2)
     }
 
@@ -185,9 +200,9 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     // ---- auto-capitalisation ----
     private fun shouldAutoCap(): Boolean {
         if (!prefs.autoCap || kb.lang == "MY") return false
-        val ei = currentInputEditorInfo ?: return false
+        val ei = editorInfo ?: return false
         if (ei.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
-        return (currentInputConnection?.getCursorCapsMode(ei.inputType) ?: 0) != 0
+        return (conn?.getCursorCapsMode(ei.inputType) ?: 0) != 0
     }
     private fun refreshShift() { kb.afterCommit(shouldAutoCap()) }
 
@@ -207,7 +222,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         else toast("Couldn't start the microphone")
     }
 
-    private fun showVoice(text: String) { currentInputConnection?.setComposingText(MyanmarText.removeWordSpaces(text), 1) }
+    private fun showVoice(text: String) { conn?.setComposingText(MyanmarText.removeWordSpaces(text), 1) }
 
     private var voiceRound = 0
 
@@ -217,8 +232,8 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         val round = voiceRound
         voice.stop(
             onPartial = { if (round == voiceRound) showVoice(it) },
-            onText = { text -> if (round == voiceRound) { currentInputConnection?.apply { setComposingText(MyanmarText.removeWordSpaces(text), 1); finishComposingText() }; refreshShift() } },
-            onError = { if (round == voiceRound) { currentInputConnection?.apply { setComposingText("", 1); finishComposingText() }; toast(it) } })
+            onText = { text -> if (round == voiceRound) { conn?.apply { setComposingText(MyanmarText.removeWordSpaces(text), 1); finishComposingText() }; refreshShift() } },
+            onError = { if (round == voiceRound) { conn?.apply { setComposingText("", 1); finishComposingText() }; toast(it) } })
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -228,9 +243,9 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         hidePanels()
         val h = kb.height
         val p = emoji ?: EmojiPanel(this, prefs,
-            onPick = { s -> currentInputConnection?.commitText(s, 1) },
+            onPick = { s -> conn?.commitText(s, 1) },
             onBack = { hidePanels() },
-            onDelete = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }).also { emoji = it }
+            onDelete = { sendKey(KeyEvent.KEYCODE_DEL) }).also { emoji = it }
         p.refreshRecents(); p.select("Smileys")
         root.addView(p, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
         kb.visibility = View.INVISIBLE
@@ -252,7 +267,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             setBackgroundColor(if (dark) 0xFF2C2C2E.toInt() else 0xFFFFFFFF.toInt())
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (6 * d).toInt() }
-            setOnClickListener { currentInputConnection?.commitText(c, 1); hidePanels() }
+            setOnClickListener { conn?.commitText(c, 1); hidePanels() }
         })
         val sv = ScrollView(this).apply { setBackgroundColor(if (dark) 0xFF1C1C1E.toInt() else 0xFFD9DCE2.toInt()); addView(col) }
         clipPanel = sv
