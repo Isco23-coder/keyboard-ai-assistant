@@ -114,8 +114,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         if (ch == '\u102C' && MyanmarText.wantsTallAa(ic.getTextBeforeCursor(3, 0) ?: "")) {
             ic.commitText("\u102B", 1); pendingE = 0; return true
         }
-        if (ch == '\u1031') {
-            if (prev != null && (isConsonant(prev) || isMedial(prev))) { pendingE = 0; return false }
+        if (ch == '\u1031') {   // always visual order, as on Samsung: ေ waits for the next consonant
             ic.commitText(s, 1); pendingE = 1; return true
         }
         if (prev == '\u1031' && ((pendingE == 1 && isConsonant(ch)) || (pendingE == 2 && isMedial(ch)))) {

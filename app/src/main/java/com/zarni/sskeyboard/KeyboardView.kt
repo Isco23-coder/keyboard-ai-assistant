@@ -179,11 +179,19 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
             Codes.SHIFT -> drawIcon(c, if (isShiftOn) R.drawable.ic_shift else R.drawable.ic_shift, cx, cy, fg, isShiftOn && shift == 1)
             Codes.DEL -> drawIcon(c, R.drawable.ic_backspace, cx, cy, fg, false)
             Codes.LANG -> drawIcon(c, R.drawable.ic_globe, cx, cy, fg, false)
-            Codes.ENTER -> if (k.label == "↵") drawIcon(c, R.drawable.ic_enter, cx, cy, fg, false) else label(c, k.label, cx, cy, fg, fs * 0.75f)
-            Codes.SPACE -> label(c, k.label, cx, cy, if (dark) 0xFF9A9AA0.toInt() else 0xFF6B6B72.toInt(), fs * 0.64f)
+            Codes.ENTER -> when (k.label) {
+                "↵" -> drawIcon(c, R.drawable.ic_enter, cx, cy, fg, false)
+                "Search" -> drawIcon(c, R.drawable.ic_search, cx, cy, fg, false)
+                else -> label(c, k.label, cx, cy, fg, ks * 0.8f, k)
+            }
+            Codes.SPACE -> label(c, k.label, cx, cy, if (dark) 0xFFE6E6EA.toInt() else 0xFF45454C.toInt(), ks * 0.62f, k)
             else -> {
-                val big = k.label.length == 1
-                label(c, k.label, cx, cy, fg, if (big) fs else fs * 0.68f)
+                when {
+                    k.label == "," || k.label == "." -> label(c, k.label, cx, cy, fg, ks * 1.35f, k, bold = true)
+                    k.code == Codes.SYM -> label(c, k.label, cx, cy, fg, ks * 1.05f, k)
+                    k.label.length == 1 -> label(c, k.label, cx, cy, fg, ks, k)
+                    else -> label(c, k.label, cx, cy, fg, ks * 0.8f, k)
+                }
                 k.hint?.let {
                     hintPaint.color = if (dark) 0xFF9A9AA0.toInt() else 0xFF8A8A92.toInt()
                     hintPaint.textSize = 10 * d
@@ -201,8 +209,16 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
         if (underline) { fill.color = color; c.drawRect(cx - 7 * d, cy + 11 * d, cx + 7 * d, cy + 12.5f * d, fill) }
     }
 
-    private fun label(c: Canvas, s: String, cx: Float, cy: Float, color: Int, sp: Float) {
-        text.color = color; text.textSize = sp * d
+    // Key glyphs are drawn at Samsung's size: the font-size setting 19 maps to Samsung's default.
+    private val ks get() = fs * 0.77f
+
+    private fun label(c: Canvas, s: String, cx: Float, cy: Float, color: Int, sp: Float, k: Key? = null, bold: Boolean = false) {
+        text.color = color; text.textSize = sp * d; text.isFakeBoldText = bold
+        if (k != null) {   // shrink wide labels (ဪ, ဩ...) so they stay inside their key
+            val maxW = (k.r - k.l) * 0.82f
+            val tw = text.measureText(s)
+            if (tw > maxW) text.textSize *= maxW / tw
+        }
         val fm = text.fontMetrics
         c.drawText(s, cx, cy - (fm.ascent + fm.descent) / 2, text)
     }
