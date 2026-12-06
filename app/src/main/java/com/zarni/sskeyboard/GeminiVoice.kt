@@ -32,11 +32,13 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
             r.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
             r.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioChannels(1)
             r.setAudioSamplingRate(16000)
-            r.setAudioEncodingBitRate(64000)
+            r.setAudioEncodingBitRate(32000)  // smaller upload; plenty for speech
             r.setOutputFile(f.absolutePath)
             r.prepare(); r.start()
             recorder = r; file = f
+            warmUp()
             true
         } catch (e: Exception) { cleanup(); false }
     }
@@ -74,7 +76,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
                     val best = results.keys.minOrNull()
                     val now = System.currentTimeMillis()
                     if (best != null && firstAt == 0L) firstAt = now
-                    if (best == 0 || (best != null && now - firstAt >= 2500) || done.get() >= models.size || now - start > 22000) break
+                    if (best == 0 || (best != null && now - firstAt >= 1200) || done.get() >= models.size || now - start > 22000) break
                     Thread.sleep(40)
                 }
                 val text = results.keys.minOrNull()?.let { results[it] }.orEmpty()
@@ -92,7 +94,34 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
+    /** Opens the TLS connection to Gemini while the user is still talking, so the upload starts at once. */
+    private fun warmUp() {
+        val key = prefs.apiKey.takeIf { it.isNotBlank() } ?: return
+        thread {
+            try {
+                val c = URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1").openConnection() as HttpURLConnection
+                c.connectTimeout = 8000; c.readTimeout = 8000
+                c.setRequestProperty("x-goog-api-key", key)
+                val code = c.responseCode
+                (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() }  // read fully so the connection is reused
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun transcribe(audio: ByteArray, key: String, model: String): String {
+        if (model !in noThinkConfig) {
+            try { return transcribe(audio, key, model, true) }
+            catch (e: ThinkingRejected) { noThinkConfig.add(model) }
+        }
+        return transcribe(audio, key, model, false)
+    }
+
+    private fun transcribe(audio: ByteArray, key: String, model: String, fast: Boolean): String {
+        // Flash models "think" before answering by default, which adds seconds. Transcription needs no thinking.
+        val gen = JSONObject().put("temperature", 0)
+        if (fast) gen.put("thinkingConfig",
+            if (model.startsWith("gemini-2")) JSONObject().put("thinkingBudget", 0)
+            else JSONObject().put("thinkingLevel", "minimal"))
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
             .put(JSONObject().put("text",
                 "Transcribe this audio exactly. It is casual spoken Burmese (Myanmar), often mixed with English words about apps and design. " +
@@ -102,7 +131,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", "audio/aac")
                 .put("data", Base64.encodeToString(audio, Base64.NO_WRAP)))))))
-            .put("generationConfig", JSONObject().put("temperature", 0))
+            .put("generationConfig", gen)
         val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
@@ -114,6 +143,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         val code = conn.responseCode
         val resp = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
         if (code == 404 || code == 503 || code == 500 || code == 429) throw ModelUnavailable()
+        if (fast && code == 400 && resp.contains("thinking", ignoreCase = true)) throw ThinkingRejected()
         if (code == 400 || code == 403) throw RuntimeException("Gemini rejected the request. Check your API key and model name")
         if (code !in 200..299) throw RuntimeException("Gemini error $code")
         val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
@@ -127,5 +157,8 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         recorder = null; file?.delete(); file = null
     }
 }
+
+private val noThinkConfig: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+private class ThinkingRejected : RuntimeException()
 
 class ModelUnavailable : RuntimeException("Gemini is busy or over the free limit. Try again in a moment")
