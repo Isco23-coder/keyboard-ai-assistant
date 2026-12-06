@@ -1,1 +1,1 @@
-{"versionCode":15,"versionName":"0.15","sha256":"f0f9bbfc3f2e4d6b9ad1b42f6a50c6bdc28baba52cc2aaa48c29f75d02f93dc6","notes":"Voice text appears while Gemini answers; word-for-word transcript, no AI corrections"}
+{"versionCode":16,"versionName":"0.16","sha256":"f0f9bbfc3f2e4d6b9ad1b42f6a50c6bdc28baba52cc2aaa48c29f75d02f93dc6","notes":"Voice uses the fastest model first (about 1 second), backups only when it fails"}

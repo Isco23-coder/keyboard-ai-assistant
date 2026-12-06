@@ -62,17 +62,22 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
             try {
                 val audio = f.readBytes(); f.delete()
                 val custom = prefs.model.takeUnless { it.isBlank() || it == "auto" || it == "gemini-3.5-transcribe" || it == "gemini-flash-lite-latest" }
-                // Ask several models at once and stream from the best one that starts answering quickly.
-                val models = (listOfNotNull(custom) + listOf("gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite")).distinct()
+                // Measured: 3.1 Flash-Lite answers in about a second and writes closest to what was said.
+                // The others are backups: each starts only if the ones before it failed or are still silent,
+                // so one voice note costs one request on the free quota.
+                val models = (listOfNotNull(custom) + listOf("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview")).distinct()
                 val texts = ConcurrentHashMap<Int, String>()          // text so far, per model
                 val finished = ConcurrentHashMap.newKeySet<Int>()       // models that completed
                 val failed = ConcurrentHashMap.newKeySet<Int>()         // models that gave up
                 val conns = ConcurrentHashMap<Int, HttpURLConnection>()
                 val lastErr = AtomicReference<String?>(null)
                 val lead = java.util.concurrent.atomic.AtomicInteger(-1)
+                val t0 = System.currentTimeMillis()
                 models.forEachIndexed { i, m ->
                     thread {
                         try {
+                            while (lead.get() < 0 && (0 until i).any { it !in failed } && System.currentTimeMillis() - t0 < i * 3000L) Thread.sleep(30)
+                            if (lead.get() >= 0 || (0 until i).any { it in texts }) { failed.add(i); return@thread }
                             stream(audio, key, m, { conns[i] = it }) { t -> val l = lead.get(); if (l == -1 || l == i) texts[i] = t }
                             if (texts[i].isNullOrBlank()) failed.add(i) else finished.add(i)
                         }
@@ -140,7 +145,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
         val gen = JSONObject().put("temperature", 0)
         if (fast) gen.put("thinkingConfig",
             if (model.startsWith("gemini-2")) JSONObject().put("thinkingBudget", 0)
-            else JSONObject().put("thinkingLevel", "minimal"))
+            else JSONObject().put("thinkingLevel", if (model.contains("lite")) "minimal" else "low"))
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
             .put(JSONObject().put("text", PROMPT))
             .put(JSONObject().put("inline_data", JSONObject()
