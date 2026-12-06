@@ -77,7 +77,7 @@ class GeminiVoice(private val ctx: Context, private val prefs: Prefs) {
                     thread {
                         try {
                             while (lead.get() < 0 && (0 until i).any { it !in failed } && System.currentTimeMillis() - t0 < i * 3000L) Thread.sleep(30)
-                            if (lead.get() >= 0 || (0 until i).any { it in texts }) { failed.add(i); return@thread }
+                            if (lead.get() >= 0 || (0 until i).any { texts.containsKey(it) }) { failed.add(i); return@thread }
                             stream(audio, key, m, { conns[i] = it }) { t -> val l = lead.get(); if (l == -1 || l == i) texts[i] = t }
                             if (texts[i].isNullOrBlank()) failed.add(i) else finished.add(i)
                         }
