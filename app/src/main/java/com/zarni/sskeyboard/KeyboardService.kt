@@ -193,14 +193,14 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         else toast("Couldn't start the microphone")
     }
 
-    private fun showVoice(text: String) { currentInputConnection?.setComposingText(text, 1) }
+    private fun showVoice(text: String) { currentInputConnection?.setComposingText(MyanmarText.removeWordSpaces(text), 1) }
 
     private fun finishVoice() {
         kb.recording = false; kb.invalidate()
         toast("Transcribing…")
         voice.stop(
             onPartial = { showVoice(it) },
-            onText = { text -> currentInputConnection?.apply { setComposingText(text, 1); finishComposingText() }; refreshShift() },
+            onText = { text -> currentInputConnection?.apply { setComposingText(MyanmarText.removeWordSpaces(text), 1); finishComposingText() }; refreshShift() },
             onError = { currentInputConnection?.apply { setComposingText("", 1); finishComposingText() }; toast(it) })
     }
 

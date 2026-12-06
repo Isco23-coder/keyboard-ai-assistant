@@ -127,3 +127,12 @@ class FlacTest {
             System.getenv("FLAC_IN")?.let { inp -> java.io.File(it, "speech.flac").writeBytes(FlacEncoder.encode(java.io.File(inp).readBytes())) } }
     }
 }
+
+class WordSpacesTest {
+    @Test fun burmeseSpacesRemovedEnglishKept() {
+        assertEquals("ငါရိုက်တာကနေနေမှကောင်းရဲ့လားကွာ။", MyanmarText.removeWordSpaces("ငါ ရိုက်တာ က နေနေမှ ကောင်း ရဲ့ လား ကွာ ။"))
+        assertEquals("ပြီးတော့ app ရဲ့ design ကိုပြင်ပေးပါဦး။", MyanmarText.removeWordSpaces("ပြီး တော့ app ရဲ့ design ကို ပြင်ပေးပါဦး။"))
+        assertEquals("hello world", MyanmarText.removeWordSpaces("hello world"))
+        assertEquals("၁၂ခု", MyanmarText.removeWordSpaces("၁၂ ခု"))
+    }
+}
