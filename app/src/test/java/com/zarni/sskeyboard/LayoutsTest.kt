@@ -57,7 +57,9 @@ class BurmeseLayoutTest {
         val all = letters(Layouts.build(Layer.LETTERS, false, true, "Go", "m", "MY", true)) +
                   letters(Layouts.build(Layer.LETTERS, true, true, "Go", "m", "MY", true))
         for (c in "ကခဂဃငစဆဇဈဉညဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအ") assertTrue("missing $c", all.contains(c))
-        for (v in "ေျိ်ါ့ြုူးှီ္ံဲွ") assertTrue("missing sign $v", all.contains(v))
+        val withPopups = all + (Layouts.build(Layer.LETTERS, false, true, "Go", "m", "MY", true) +
+                Layouts.build(Layer.LETTERS, true, true, "Go", "m", "MY", true)).flatten().joinToString("") { it.popups.joinToString("") }
+        for (v in "ေျိ်ါ့ြုူးှီ္ံဲွဿ") assertTrue("missing sign $v", withPopups.contains(v))
     }
     @Test fun englishUnaffected() {
         val r = Layouts.build(Layer.LETTERS, false, true, "Go", "English", "EN", false)

@@ -42,7 +42,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
 
     private val fs get() = prefs.fontSize.toFloat()
     private val toolbarH get() = 44 * d
-    private val rowH get() = 50 * d * prefs.heightPct / 100f
+    private val rowH get() = 56 * d * prefs.heightPct / 100f
     private val gap = 4.5f * d
     private val pad = 3 * d
 
