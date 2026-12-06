@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -39,15 +41,22 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
         @Volatile var ended = false          // user tapped stop
         @Volatile var speechStarts = 0
         @Volatile var turnsDone = 0
+        @Volatile var turnClosed = false    // this phrase already counted as done
+        @Volatile var interim = ""          // live guess for the phrase being spoken
+        @Volatile var loud = false           // heard something above the silence level; until then nothing is sent
         val text = StringBuilder()
-        val pending = ArrayList<ByteArray>() // audio recorded before setup finished
+        val pending = ArrayList<ByteArray>() // audio not sent yet (before setup, or before anything was heard)
         val pcm = ByteArrayOutputStream()    // the whole recording, for the fallback
         var finish: (() -> Unit)? = null
     }
 
-    /** Starts recording. [onPartial] gets the text so far whenever a spoken phrase is transcribed. */
+    /**
+     * Starts recording raw 16-bit 16 kHz mono PCM with the phone's noise removal and auto-gain off.
+     * [onPartial] gets the text so far whenever a spoken phrase is transcribed; [onLimit] is called
+     * when the 20-second cap is reached.
+     */
     @SuppressLint("MissingPermission")
-    fun start(onPartial: (String) -> Unit): Boolean {
+    fun start(onPartial: (String) -> Unit, onLimit: () -> Unit): Boolean {
         if (recording) return true
         val key = prefs.apiKey
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -56,6 +65,8 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
                 AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 4)).also { it.startRecording() }
         } catch (e: Exception) { return false }
         if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) { r.release(); return false }
+        try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(r.audioSessionId)?.enabled = false } catch (_: Exception) {}
+        try { if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(r.audioSessionId)?.enabled = false } catch (_: Exception) {}
         val s = Session()
         session = s; rec = r; recording = true
         connect(s, key, onPartial)
@@ -65,11 +76,15 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
                 val n = r.read(buf, 0, buf.size)
                 if (n <= 0) continue
                 val chunk = buf.copyOf(n)
+                if (s.pcm.size() + n > VoiceClip.MAX_BYTES) { main.post { if (session === s && recording) onLimit() }; break }
                 synchronized(s) {
                     s.pcm.write(chunk)
-                    if (s.ready && !s.broken) send(s, chunk) else s.pending.add(chunk)
+                    s.pending.add(chunk)
+                    if (!s.loud && VoiceClip.level(chunk) != null) s.loud = true
+                    flush(s)
                 }
             }
+            r.release()
         }
         return true
     }
@@ -89,28 +104,44 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
                 if (m.has("setupComplete")) {
                     synchronized(s) {
                         s.ready = true
-                        for (c in s.pending) send(s, c)
-                        s.pending.clear()
-                        if (s.ended) sendEnd(s)
+                        flush(s)
+                        if (s.ended && s.loud) sendEnd(s)
                     }
                 }
                 when (m.optJSONObject("voiceActivity")?.optString("type")) {
-                    "ACTIVITY_START" -> s.speechStarts++
+                    "ACTIVITY_START" -> { s.speechStarts++; s.turnClosed = false }
                 }
                 val sc = m.optJSONObject("serverContent") ?: return
+                val guess = sc.optJSONObject("interimInputTranscription")?.optString("text").orEmpty()
                 val t = sc.optJSONObject("inputTranscription")?.optString("text").orEmpty()
-                if (t.isNotEmpty()) {
+                if (guess.isNotEmpty() || t.isNotEmpty()) {
                     val now = synchronized(s.text) {
-                        if (s.text.isNotEmpty() && !s.text.endsWith(" ") && !t.startsWith(" ")) s.text.append(' ')
-                        s.text.append(t); s.text.toString()
+                        if (t.isNotEmpty()) { join(s.text, t); s.interim = "" } else s.interim = guess
+                        if (s.interim.isEmpty()) s.text.toString() else join(StringBuilder(s.text), s.interim).toString()
                     }
-                    main.post { if (session === s) onPartial(now.trim()) }
+                    main.post { if (session === s && !s.ended) onPartial(now.trim()) }
                 }
-                if (sc.optBoolean("generationComplete") || sc.optBoolean("turnComplete")) { s.turnsDone++; maybeFinish(s) }
+                if ((sc.optBoolean("generationComplete") || sc.optBoolean("turnComplete")) && !s.turnClosed) {
+                    s.turnClosed = true; s.turnsDone++; maybeFinish(s)
+                }
             }
+            // The server sends its JSON in binary frames.
+            override fun onMessage(ws: WebSocket, bytes: okio.ByteString) = onMessage(ws, bytes.utf8())
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { s.broken = true; maybeFinish(s) }
             override fun onClosed(ws: WebSocket, code: Int, reason: String) { s.broken = true; maybeFinish(s) }
         })
+    }
+
+    private fun join(sb: StringBuilder, t: String): StringBuilder {
+        if (sb.isNotEmpty() && !sb.endsWith(" ") && !t.startsWith(" ")) sb.append(' ')
+        return sb.append(t)
+    }
+
+    /** Sends waiting audio once the connection is ready and the clip is not silent. Call holding the session lock. */
+    private fun flush(s: Session) {
+        if (!s.ready || s.broken || !s.loud) return
+        for (c in s.pending) send(s, c)
+        s.pending.clear()
     }
 
     private fun send(s: Session, chunk: ByteArray) {
@@ -126,7 +157,7 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
     /** Done once the user has stopped and every phrase the server heard has been transcribed. */
     private fun maybeFinish(s: Session) {
         if (!s.ended) return
-        if (s.broken || (s.ready && s.speechStarts > 0 && s.turnsDone >= s.speechStarts)) s.finish?.invoke()
+        if (s.broken || !s.loud || (s.ready && s.speechStarts > 0 && s.turnsDone >= s.speechStarts)) s.finish?.invoke()
     }
 
     fun cancel() {
@@ -138,7 +169,7 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
 
     private fun stopMic() {
         recording = false
-        rec?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+        rec?.let { try { it.stop() } catch (_: Exception) {} }  // the mic thread releases it
         rec = null
     }
 
@@ -146,6 +177,9 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
     fun stop(onPartial: (String) -> Unit, onText: (String) -> Unit, onError: (String) -> Unit) {
         val s = session ?: return
         stopMic()
+        val heard: (String) -> Unit = { t ->
+            if (t.isBlank() || VoiceClip.looksLikeLoop(t)) onError(DID_NOT_HEAR) else onText(t.trim())
+        }
         var done = false
         val finish = {
             main.post {
@@ -153,10 +187,13 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
                     done = true; session = null
                     val text = synchronized(s.text) { s.text.toString().trim() }
                     s.ws?.close(1000, null)
+                    val pcm = s.pcm.toByteArray()
+                    val leveled = if (pcm.size < VoiceClip.MIN_BYTES) null else VoiceClip.level(pcm)
                     when {
-                        text.isNotEmpty() -> onText(text)
-                        s.pcm.size() < RATE * 2 / 2 -> onError("Recording too short")     // under half a second
-                        else -> batch.transcribe(wav(s.pcm.toByteArray()), "audio/wav", onPartial, onText, onError)
+                        pcm.size < VoiceClip.MIN_BYTES -> onError("Too short. Hold on a moment longer")
+                        leveled == null -> onError(DID_NOT_HEAR)                 // silence: send nothing
+                        text.isNotEmpty() && !VoiceClip.looksLikeLoop(text) && !VoiceClip.foreignScript(text) -> onText(text)
+                        else -> batch.transcribe(VoiceClip.wav(leveled.pcm), "audio/wav", onPartial, heard, onError)
                     }
                 }
             }
@@ -165,7 +202,7 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
         synchronized(s) {
             s.ended = true
             s.finish = finish
-            if (s.ready && !s.broken) sendEnd(s)
+            if (s.ready && !s.broken && s.loud) sendEnd(s)
         }
         maybeFinish(s)
         // If the server heard no speech, or is slow to answer, don't make the user wait long.
@@ -173,18 +210,9 @@ class GeminiLive(private val prefs: Prefs, private val batch: GeminiVoice) {
         main.postDelayed({ finish() }, 6000)
     }
 
-    private fun wav(pcm: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(pcm.size + 44)
-        fun i32(v: Int) { out.write(v); out.write(v shr 8); out.write(v shr 16); out.write(v shr 24) }
-        fun i16(v: Int) { out.write(v); out.write(v shr 8) }
-        out.write("RIFF".toByteArray()); i32(36 + pcm.size); out.write("WAVE".toByteArray())
-        out.write("fmt ".toByteArray()); i32(16); i16(1); i16(1); i32(RATE); i32(RATE * 2); i16(2); i16(16)
-        out.write("data".toByteArray()); i32(pcm.size); out.write(pcm)
-        return out.toByteArray()
-    }
-
     companion object {
-        const val RATE = 16000
+        const val RATE = VoiceClip.RATE
+        const val DID_NOT_HEAR = "Didn't catch that. Try again"
         const val CHUNK = 3200  // 100 ms of 16-bit mono audio
         const val LIVE_MODEL = "gemini-3.5-transcribe-live"
         const val URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"

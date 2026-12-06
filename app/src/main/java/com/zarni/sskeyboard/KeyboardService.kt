@@ -21,7 +21,7 @@ import android.widget.Toast
 class KeyboardService : InputMethodService(), KeyboardListener {
     private lateinit var prefs: Prefs
     private lateinit var haptics: Haptics
-    private lateinit var voice: GeminiVoice
+    private lateinit var voice: GeminiLive
     private lateinit var kb: KeyboardView
     private lateinit var root: FrameLayout
     private var emoji: EmojiPanel? = null
@@ -32,7 +32,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
 
     override fun onCreate() {
         super.onCreate()
-        prefs = Prefs(this); haptics = Haptics(this); voice = GeminiVoice(this, prefs)
+        prefs = Prefs(this); haptics = Haptics(this); voice = GeminiLive(prefs, GeminiVoice(prefs))
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener {
             val t = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()
             if (!t.isNullOrBlank()) { clips.remove(t); clips.addFirst(t); while (clips.size > 20) clips.removeLast() }
@@ -180,23 +180,27 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     // ---- voice (Gemini) ----
     private fun toggleVoice() {
         if (passwordField) { toast("Voice is off in password fields"); return }
-        if (voice.isRecording) {
-            kb.recording = false; kb.invalidate()
-            toast("Transcribing…")
-            voice.stopAndTranscribe(
-                onPartial = { text -> currentInputConnection?.setComposingText(text, 1) },
-                onText = { text -> currentInputConnection?.apply { setComposingText(text, 1); finishComposingText() }; refreshShift() },
-                onError = { currentInputConnection?.finishComposingText(); toast(it) })
-            return
-        }
+        if (voice.isRecording) { finishVoice(); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             toast("Allow microphone access first")
             startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("ask_mic", true))
             return
         }
         if (prefs.apiKey.isBlank()) { toast("Add your Gemini API key in SS Keyboard settings"); return }
-        if (voice.start()) { kb.recording = true; kb.invalidate(); toast("Listening… tap the mic to finish") }
+        if (voice.start(onPartial = { showVoice(it) }, onLimit = { if (voice.isRecording) finishVoice() })) {
+            kb.recording = true; kb.invalidate(); toast("Listening… tap the mic to finish")
+        }
         else toast("Couldn't start the microphone")
+    }
+
+    private fun showVoice(text: String) { currentInputConnection?.setComposingText(text, 1) }
+
+    private fun finishVoice() {
+        kb.recording = false; kb.invalidate()
+        voice.stop(
+            onPartial = { showVoice(it) },
+            onText = { text -> currentInputConnection?.apply { setComposingText(text, 1); finishComposingText() }; refreshShift() },
+            onError = { currentInputConnection?.apply { setComposingText("", 1); finishComposingText() }; toast(it) })
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

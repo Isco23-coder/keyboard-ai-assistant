@@ -73,3 +73,30 @@ class MyanmarTextTest {
         for (w in listOf("က", "မ", "ကေ", "ပြ", "ခွ", "ဂျ", "သ္ပ", "")) assertTrue(w, !MyanmarText.wantsTallAa(w))
     }
 }
+
+class VoiceClipTest {
+    private fun pcm(vararg v: Int) = ByteArray(v.size * 2).also { b -> v.forEachIndexed { i, x -> b[i * 2] = x.toByte(); b[i * 2 + 1] = (x shr 8).toByte() } }
+    @Test fun silenceIsDropped() { assertNull(VoiceClip.level(pcm(0, 120, -349, 200))) }
+    @Test fun quietClipIsTurnedUp() {
+        val l = VoiceClip.level(pcm(1000, -500))!!
+        assertEquals(1000, l.peak)
+        val first = (l.pcm[1].toInt() shl 8) or (l.pcm[0].toInt() and 0xFF)
+        assertEquals(Math.round(1000 * 0.7 * 32767 / 1000).toInt(), first)
+    }
+    @Test fun loudClipIsLeftAlone() { val p = pcm(30000, -100); assertSame(p, VoiceClip.level(p)!!.pcm) }
+    @Test fun loops() {
+        assertTrue(VoiceClip.looksLikeLoop("ok ok ok"))
+        assertTrue(VoiceClip.looksLikeLoop("ပါပါပါပါပါ"))
+        assertFalse(VoiceClip.looksLikeLoop("ဒါဆို ငါရိုက်တာက နင်နေမှကောင်းရဲ့လားကွာ။"))
+        assertFalse(VoiceClip.looksLikeLoop("hello hello there"))
+    }
+    @Test fun wavHeader() { val w = VoiceClip.wav(pcm(1, 2)); assertEquals(48, w.size); assertEquals("RIFF", String(w, 0, 4)); assertEquals("WAVE", String(w, 8, 4)) }
+}
+
+class ForeignScriptTest {
+    @Test fun scripts() {
+        assertFalse(VoiceClip.foreignScript("ပြီးတော့ app ရဲ့ design ကို ပြင်ပေးပါဦး။ OK, 123!"))
+        assertTrue(VoiceClip.foreignScript("अभी मैं"))
+        assertTrue(VoiceClip.foreignScript("နော်န๊ော်"))
+    }
+}

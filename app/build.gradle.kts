@@ -11,8 +11,8 @@ android {
         applicationId = "com.zarni.sskeyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.16"
+        versionCode = 17
+        versionName = "0.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val lp = Properties().apply { rootProject.file("local.properties").inputStream().use { load(it) } }
         val key = if (project.hasProperty("noKey")) "" else lp.getProperty("gemini.key", "")
@@ -35,5 +35,6 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 }
