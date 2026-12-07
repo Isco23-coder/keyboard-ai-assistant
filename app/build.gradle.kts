@@ -11,8 +11,8 @@ android {
         applicationId = "com.zarni.sskeyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.30"
+        versionCode = 31
+        versionName = "0.31"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val lp = Properties().apply { rootProject.file("local.properties").inputStream().use { load(it) } }
         val key = if (project.hasProperty("noKey")) "" else lp.getProperty("gemini.key", "")
