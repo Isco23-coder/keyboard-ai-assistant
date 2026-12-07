@@ -236,7 +236,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         if (after != null && (after.isLetter() || after in '\u1000'..'\u109F')) return Suggestions.NONE
         val last = before.lastOrNull() ?: return Suggestions.NONE
         return when {
-            last in '\u1000'..'\u109F' -> Dicts.my?.let { Suggest.burmese(it, before) }
+            last in '\u1000'..'\u109F' -> null          // English only: no suggestions for Burmese
             last.isLetter() || last == '\'' -> Dicts.en?.let { Suggest.english(it, before) }
             else -> null
         } ?: Suggestions.NONE

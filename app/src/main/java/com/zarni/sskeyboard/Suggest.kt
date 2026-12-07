@@ -84,46 +84,17 @@ object Suggest {
         else -> w
     }
 
-    private fun isMyanmar(c: Char) = c in '\u1000'..'\u109F'
-    private fun isConsonant(c: Char) = c in '\u1000'..'\u1021' || c in '\u1023'..'\u102A' || c == '\u103F' || c in '\u104C'..'\u104F'
-
-    /**
-     * Burmese has no spaces between words, so the word being typed is the longest ending of the text
-     * (starting at a syllable) that some known word begins with. Suggests the most used such words.
-     */
-    fun burmese(dict: WordList, before: CharSequence): Suggestions {
-        var start = before.length
-        while (start > 0 && isMyanmar(before[start - 1]) && before[start - 1] != '\u104B' && before[start - 1] != '\u104A') start--
-        val run = before.substring(start)
-        if (run.isEmpty()) return Suggestions.NONE
-        // syllable starts: a consonant not followed by ် or ္ (those close a syllable) and not stacked under ္
-        val starts = run.indices.filter { j ->
-            isConsonant(run[j]) && run.getOrNull(j + 1) != '\u103A' && run.getOrNull(j + 1) != '\u1039' && run.getOrNull(j - 1) != '\u1039'
-        }
-        for (s in starts) {                       // earliest start = longest ending first
-            val piece = run.substring(s)
-            val words = dict.complete(piece, 4).filter { it != piece }
-            if (words.isNotEmpty()) {
-                val w = words.take(3)   // shown best in the middle, like Samsung
-                val shown = listOfNotNull(w.getOrNull(1), w[0], w.getOrNull(2))
-                return Suggestions(shown, piece.length, false)
-            }
-        }
-        return Suggestions.NONE
-    }
 }
 
-/** The two word lists, read from the app's assets once, off the main thread. */
+/** The English word list, read from the app's assets once, off the main thread. */
 object Dicts {
     @Volatile var en: WordList? = null; private set
-    @Volatile var my: WordList? = null; private set
 
     fun load(ctx: android.content.Context) {
-        if (en != null && my != null) return
+        if (en != null) return
         synchronized(this) {
             fun read(name: String) = ctx.assets.open(name).bufferedReader(Charsets.UTF_8).useLines { WordList(it) }
             if (en == null) en = read("words_en.txt")
-            if (my == null) my = read("words_my.txt")
         }
     }
 }

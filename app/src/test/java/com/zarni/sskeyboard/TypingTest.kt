@@ -205,16 +205,13 @@ class TypingTest {
         assertTrue("bar shows the toolbar again after a space", kb.suggestions.isEmpty())
     }
 
-    @Test fun suggestsBurmeseWithoutSpace() {
+    @Test fun noSuggestionsForBurmese() {
         Dicts.load(ctx)
         open(lang = "MY")
-        edit.setText("\u1019\u1004\u103A\u1039\u1002\u101C")      // "မင်္ဂလ" typed so far
+        edit.setText("\u1019\u1004\u103A\u1039\u1002\u101C")      // "မင်္ဂလ"
         edit.setSelection(edit.text.length)
         svc.onUpdateSelection(0, 0, edit.text.length, edit.text.length, -1, -1)
-        assertTrue(kb.suggestions.toString(), kb.suggestions.any { it.startsWith("\u1019\u1004\u103A\u1039\u1002\u101C\u102C") })
-        val w = kb.suggestions.first { it.startsWith("\u1019\u1004\u103A\u1039\u1002\u101C\u102C") }
-        tapSuggestion(w)
-        assertEquals(w, text)           // replaced in place, no space added
+        assertTrue(kb.suggestions.toString(), kb.suggestions.isEmpty())
     }
 
     @Test fun backArrowShowsToolbar() {
