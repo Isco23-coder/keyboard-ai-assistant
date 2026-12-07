@@ -1,1 +1,1 @@
-{"versionCode":27,"versionName":"0.27","sha256":"5c28120292e25cd27c77c415aa11e589c97512de674a59cd13feb974570813fe","notes":"Tested on an Android emulator; test field capitalises sentences"}
+{"versionCode":28,"versionName":"0.28","sha256":"efef1a9dbb8617140c821b24f66bf7e79f2e224671bac36e7dc8b7ce7c9df6b9","notes":"Key vibration works on all phones; word-for-word voice prompt"}

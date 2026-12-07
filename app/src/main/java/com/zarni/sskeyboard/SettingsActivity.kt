@@ -61,10 +61,10 @@ class SettingsActivity : Activity() {
 
         col.addView(title("Vibration on key press"))
         val rg = RadioGroup(this)
-        listOf("Off", "System keyboard tap", "Light tick", "Firm click").forEachIndexed { i, s ->
+        listOf("Off", "Light", "Medium", "Strong").forEachIndexed { i, s ->
             rg.addView(RadioButton(this).apply { text = s; id = 100 + i; isChecked = prefs.haptic == i })
         }
-        rg.setOnCheckedChangeListener { _, id -> prefs.haptic = id - 100; rg.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) }
+        rg.setOnCheckedChangeListener { _, id -> prefs.haptic = id - 100; Haptics(this).keyDown(rg, prefs.haptic) }   // feel the new strength
         col.addView(rg)
 
         val fsLabel = title("Key font size: ${prefs.fontSize}")

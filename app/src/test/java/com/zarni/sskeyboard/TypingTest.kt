@@ -31,9 +31,9 @@ class TypingTest {
     private lateinit var edit: EditText
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
 
-    private fun open(lang: String = "EN", numberRow: Boolean = true, ime: Int = EditorInfo.IME_ACTION_SEND, multiLine: Boolean = false) {
+    private fun open(lang: String = "EN", numberRow: Boolean = true, ime: Int = EditorInfo.IME_ACTION_SEND, multiLine: Boolean = false, haptic: Int = 0) {
         ctx.getSharedPreferences("kb", 0).edit().clear()
-            .putString("lang", lang).putBoolean("number_row", numberRow).putInt("haptic", 0).commit()
+            .putString("lang", lang).putBoolean("number_row", numberRow).putInt("haptic", haptic).commit()
         svc = Robolectric.buildService(KeyboardService::class.java).create().get()
         svc.onCreateInputView()
         edit = EditText(ctx)
@@ -168,5 +168,21 @@ class TypingTest {
         open("MY", numberRow = false)
         val k = key("ဆ"); down(k); idle(500); up(k)
         assertEquals("၁", text)
+    }
+
+    private fun vibrator() = shadowOf(ctx.getSystemService(android.os.VibratorManager::class.java).defaultVibrator)
+
+    @Test fun keyPressVibrates() {
+        open(haptic = 1)
+        down(key("Q"))
+        assertTrue("no vibration on key press", vibrator().isVibrating)
+        assertEquals(12L, vibrator().milliseconds)
+        up(key("Q"))
+    }
+
+    @Test fun noVibrationWhenOff() {
+        open(haptic = 0)
+        tap("Q")
+        assertFalse(vibrator().isVibrating)
     }
 }

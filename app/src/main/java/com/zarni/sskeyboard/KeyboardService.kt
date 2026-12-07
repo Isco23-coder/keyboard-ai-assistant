@@ -190,7 +190,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     override fun onCursorMove(delta: Int) {
         pendingE = 0
         sendKey(if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
-        haptics.keyDown(kb, if (prefs.haptic == 0) 0 else 2)
+        haptics.keyDown(kb, if (prefs.haptic == 0) 0 else 1)   // light tick per cursor step
     }
 
     override fun onToolbar(id: Int) {
