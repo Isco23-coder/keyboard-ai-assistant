@@ -19,6 +19,7 @@ interface KeyboardListener {
     fun onCursorMove(delta: Int)
     fun onPress()
     fun onLongPressHaptic()
+    fun onSuggestion(i: Int) {}
 }
 
 object Tool { const val EMOJI = 1; const val CLIP = 2; const val MIC = 3; const val SETTINGS = 4; const val MORE = 5 }
@@ -36,6 +37,9 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     var lang = "EN"
     var recording = false
     var voiceEnabled = true
+    /** Words shown in place of the toolbar icons while a word is being typed (left to right). */
+    var suggestions: List<String> = emptyList()
+        set(v) { if (v != field) { field = v; downToolbar = -1; invalidate() } }
 
     internal var rows: List<List<Key>> = emptyList(); private set
     private val dark get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -127,8 +131,20 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     private val toolIds = intArrayOf(Tool.EMOJI, Tool.CLIP, Tool.MIC, Tool.SETTINGS, Tool.MORE)
     private val toolRes = intArrayOf(R.drawable.ic_emoji, R.drawable.ic_clipboard, R.drawable.ic_mic, R.drawable.ic_settings, R.drawable.ic_more)
 
-    private fun toolRect(i: Int): RectF {
-        val w = width / toolIds.size.toFloat()
+    // With suggestions the row is: [‹ show toolbar] [word] [word] [word] [mic]
+    private val slots get() = if (suggestions.isNotEmpty()) suggestions.size + 2 else toolIds.size
+    private val side get() = 44 * d
+    internal fun toolRect(i: Int): RectF {
+        if (suggestions.isNotEmpty()) {
+            val n = suggestions.size
+            val w = (width - side * 2) / n
+            return when (i) {
+                0 -> RectF(0f, 0f, side, toolbarH)
+                n + 1 -> RectF(width - side, 0f, width.toFloat(), toolbarH)
+                else -> RectF(side + (i - 1) * w, 0f, side + i * w, toolbarH)
+            }
+        }
+        val w = width / slots.toFloat()
         return RectF(i * w, 0f, (i + 1) * w, toolbarH)
     }
 
@@ -142,6 +158,7 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
     override fun onDraw(c: Canvas) {
         c.drawColor(bg)
         if (dark) { fill.color = 0xFF161616.toInt(); c.drawRect(0f, 0f, width.toFloat(), toolbarH, fill) }
+        if (suggestions.isNotEmpty()) { drawSuggestions(c); for (row in rows) for (k in row) drawKey(c, k); drawPopup(c); return }
         // toolbar
         for (i in toolIds.indices) {
             val r = toolRect(i)
@@ -156,6 +173,36 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
         }
         for (row in rows) for (k in row) drawKey(c, k)
         drawPopup(c)
+    }
+
+    private fun drawSuggestions(c: Canvas) {
+        val n = suggestions.size
+        val mid = n / 2
+        if (downToolbar == 0 || downToolbar == n + 1) { fill.color = if (dark) 0xFF2A2A2C.toInt() else 0xFFC8CCD4.toInt(); c.drawRect(toolRect(downToolbar), fill) }
+        // ‹ : back to the toolbar icons
+        val back = toolRect(0)
+        text.color = keyFg; text.textSize = 24 * d; text.isFakeBoldText = false
+        c.drawText("‹", back.centerX(), back.centerY() - (text.descent() + text.ascent()) / 2, text)
+        val m = toolRect(n + 1); val sz = 22 * d
+        val dr = icon(R.drawable.ic_mic)
+        dr.setTint(if (recording) 0xFFE53935.toInt() else keyFg); dr.alpha = if (voiceEnabled) 255 else 80
+        dr.setBounds((m.centerX() - sz / 2).toInt(), (m.centerY() - sz / 2).toInt(), (m.centerX() + sz / 2).toInt(), (m.centerY() + sz / 2).toInt())
+        dr.draw(c)
+        for ((i, w) in suggestions.withIndex()) {
+            val r = toolRect(i + 1)
+            if (i + 1 == downToolbar) { fill.color = if (dark) 0xFF2A2A2C.toInt() else 0xFFC8CCD4.toInt(); c.drawRect(r, fill) }
+            fill.color = if (dark) 0xFF3A3A3C.toInt() else 0xFFB0B4BC.toInt()   // thin divider
+            c.drawRect(r.left, r.top + 12 * d, r.left + d, r.bottom - 12 * d, fill)
+            text.color = keyFg
+            text.isFakeBoldText = i == mid && suggestions.size > 1   // the best guess, like Samsung
+            text.textSize = 17 * d
+            // shrink long words to fit their slot
+            val maxW = r.width() - 12 * d
+            val tw = text.measureText(w)
+            if (tw > maxW) text.textSize = 17 * d * maxW / tw
+            c.drawText(w, r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2, text)
+            text.isFakeBoldText = false
+        }
     }
 
     private fun drawKey(c: Canvas, k: Key) {
@@ -294,8 +341,8 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (e.y < toolbarH) {
-                    downToolbar = toolIds.indices.firstOrNull { toolRect(it).contains(e.x, e.y) } ?: -1
-                    if (downToolbar >= 0) listener.onPress()
+                    downToolbar = (0 until slots).firstOrNull { toolRect(it).contains(e.x, e.y) } ?: -1
+                    if (downToolbar >= 0) { listener.onPress(); if (suggestions.isNotEmpty()) invalidate() }
                     return true
                 }
                 press(e.x, e.y, e.getPointerId(0))
@@ -337,7 +384,16 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
                 handler.removeCallbacks(longPress); handler.removeCallbacks(repeat)
                 if (downToolbar >= 0) {
                     val i = downToolbar; downToolbar = -1
-                    if (toolRect(i).contains(e.x, e.y)) listener.onToolbar(toolIds[i])
+                    if (suggestions.isNotEmpty()) {
+                        val n = suggestions.size
+                        invalidate()
+                        if (toolRect(i).contains(e.x, e.y)) when (i) {
+                            0 -> suggestions = emptyList()          // show the icons until the text changes
+                            n + 1 -> listener.onToolbar(Tool.MIC)
+                            else -> listener.onSuggestion(i - 1)
+                        }
+                    }
+                    else if (i < toolIds.size && toolRect(i).contains(e.x, e.y)) listener.onToolbar(toolIds[i])
                     return true
                 }
                 if (e.getPointerId(e.actionIndex) == pointer) release()

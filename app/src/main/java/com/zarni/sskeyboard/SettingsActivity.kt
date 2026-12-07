@@ -56,6 +56,7 @@ class SettingsActivity : Activity() {
         col.addView(title("Typing"))
         col.addView(check("Burmese keyboard (Myanmar Unicode)", prefs.burmese) { prefs.burmese = it; if (!it) prefs.lang = "EN" })
         col.addView(check("Number row", prefs.numberRow) { prefs.numberRow = it })
+        col.addView(check("Word suggestions", prefs.suggestions) { prefs.suggestions = it })
         col.addView(check("Auto-capitalise", prefs.autoCap) { prefs.autoCap = it })
         col.addView(check("Double-space inserts a period", prefs.doubleSpacePeriod) { prefs.doubleSpacePeriod = it })
 

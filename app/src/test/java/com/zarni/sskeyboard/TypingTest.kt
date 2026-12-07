@@ -176,7 +176,7 @@ class TypingTest {
         open(haptic = 1)
         down(key("Q"))
         assertTrue("no vibration on key press", vibrator().isVibrating)
-        assertEquals(12L, vibrator().milliseconds)
+        assertEquals(Haptics.LIGHT_MS, vibrator().milliseconds)
         up(key("Q"))
     }
 
@@ -184,5 +184,49 @@ class TypingTest {
         open(haptic = 0)
         tap("Q")
         assertFalse(vibrator().isVibrating)
+    }
+
+    private fun tapSuggestion(word: String) {
+        val i = kb.suggestions.indexOf(word)
+        assertTrue("'$word' not in ${kb.suggestions}", i >= 0)
+        val r = kb.toolRect(i + 1)
+        ev(MotionEvent.ACTION_DOWN, Triple(0, r.centerX(), r.centerY()))
+        ev(MotionEvent.ACTION_UP, Triple(0, r.centerX(), r.centerY()))
+    }
+
+    @Test fun suggestsAndCompletesEnglishWord() {
+        Dicts.load(ctx)
+        open()
+        tap("H"); type("el")            // auto-capital: "Hel"
+        assertEquals("Hel", text)
+        assertTrue(kb.suggestions.toString(), "Hello" in kb.suggestions)
+        tapSuggestion("Hello")
+        assertEquals("Hello ", text)
+        assertTrue("bar shows the toolbar again after a space", kb.suggestions.isEmpty())
+    }
+
+    @Test fun suggestsBurmeseWithoutSpace() {
+        Dicts.load(ctx)
+        open(lang = "MY")
+        edit.setText("\u1019\u1004\u103A\u1039\u1002\u101C")      // "မင်္ဂလ" typed so far
+        edit.setSelection(edit.text.length)
+        svc.onUpdateSelection(0, 0, edit.text.length, edit.text.length, -1, -1)
+        assertTrue(kb.suggestions.toString(), kb.suggestions.any { it.startsWith("\u1019\u1004\u103A\u1039\u1002\u101C\u102C") })
+        val w = kb.suggestions.first { it.startsWith("\u1019\u1004\u103A\u1039\u1002\u101C\u102C") }
+        tapSuggestion(w)
+        assertEquals(w, text)           // replaced in place, no space added
+    }
+
+    @Test fun backArrowShowsToolbar() {
+        Dicts.load(ctx)
+        open()
+        tap("H"); type("el")
+        assertTrue(kb.suggestions.isNotEmpty())
+        val r = kb.toolRect(0)
+        ev(MotionEvent.ACTION_DOWN, Triple(0, r.centerX(), r.centerY()))
+        ev(MotionEvent.ACTION_UP, Triple(0, r.centerX(), r.centerY()))
+        assertTrue(kb.suggestions.isEmpty())
+        tap("p")
+        assertTrue("words come back with the next letter", kb.suggestions.isNotEmpty())
     }
 }

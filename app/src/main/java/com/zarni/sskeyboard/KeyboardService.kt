@@ -29,6 +29,8 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     private val clips = ArrayDeque<String>()
     private var lastSpaceAt = 0L
     private var passwordField = false
+    private var noSuggest = false            // the app asked for no suggestions (e.g. emails, URLs, codes)
+    private var sugg = Suggestions.NONE
 
     // Tests drive the keyboard against a real text field through these; on a phone they are the system's.
     internal var testConnection: android.view.inputmethod.InputConnection? = null
@@ -52,6 +54,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     override fun onCreate() {
         super.onCreate()
         running = this
+        Thread { try { Dicts.load(this) } catch (_: Exception) {} }.start()
         prefs = Prefs(this); haptics = Haptics(this); voice = GeminiLive(prefs, GeminiVoice(prefs))
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener {
             val t = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()
@@ -83,6 +86,10 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         kb.voiceEnabled = !passwordField
+        noSuggest = passwordField || cls != InputType.TYPE_CLASS_TEXT ||
+            info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0 ||
+            variation == InputType.TYPE_TEXT_VARIATION_URI || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
         // Apps that want Enter to add a new line set NO_ENTER_ACTION; then show the return arrow, not "Send".
         kb.actionLabel = if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) "↵" else when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
             EditorInfo.IME_ACTION_SEARCH -> "Search"
@@ -97,7 +104,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         applyLang(if (prefs.burmese) prefs.lang else "EN")
         kb.shift = 0
         kb.setLayer(if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) Layer.SYMBOLS1 else Layer.LETTERS)
-        kb.afterCommit(shouldAutoCap())
+        refreshShift()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -112,6 +119,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candStart: Int, candEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd)
         if (newSelStart != newSelEnd || newSelStart < oldSelStart || newSelStart - oldSelStart > 2) pendingE = 0
+        updateSuggestions()   // the user tapped somewhere else in the text, or the app changed it
     }
 
     // ---- KeyboardListener ----
@@ -209,7 +217,43 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         if (ei.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
         return (conn?.getCursorCapsMode(ei.inputType) ?: 0) != 0
     }
-    private fun refreshShift() { kb.afterCommit(shouldAutoCap()) }
+    private fun refreshShift() { kb.afterCommit(shouldAutoCap()); updateSuggestions() }
+
+    // ---- word suggestions ----
+    private fun updateSuggestions() {
+        if (!::kb.isInitialized) return
+        sugg = computeSuggestions()
+        kb.suggestions = sugg.words
+    }
+
+    private fun computeSuggestions(): Suggestions {
+        if (!prefs.suggestions || noSuggest || pendingE == 1 || kb.recording) return Suggestions.NONE
+        val ic = conn ?: return Suggestions.NONE
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return Suggestions.NONE
+        val before = ic.getTextBeforeCursor(48, 0) ?: return Suggestions.NONE
+        // Only while the cursor is at the end of a word (Samsung hides them in the middle of one).
+        val after = ic.getTextAfterCursor(1, 0)?.firstOrNull()
+        if (after != null && (after.isLetter() || after in '\u1000'..'\u109F')) return Suggestions.NONE
+        val last = before.lastOrNull() ?: return Suggestions.NONE
+        return when {
+            last in '\u1000'..'\u109F' -> Dicts.my?.let { Suggest.burmese(it, before) }
+            last.isLetter() || last == '\'' -> Dicts.en?.let { Suggest.english(it, before) }
+            else -> null
+        } ?: Suggestions.NONE
+    }
+
+    override fun onSuggestion(i: Int) {
+        val ic = conn ?: return
+        val s = sugg
+        val word = s.words.getOrNull(i) ?: return
+        pendingE = 0
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(s.replace, 0)
+        ic.commitText(if (s.addSpace) "$word " else word, 1)
+        ic.endBatchEdit()
+        lastSpaceAt = 0
+        kb.consumeOneShot(); refreshShift()
+    }
 
     // ---- voice (Gemini) ----
     private fun toggleVoice() {
@@ -222,7 +266,7 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         }
         if (prefs.apiKey.isBlank()) { toast("Add your Gemini API key in SS Keyboard settings"); return }
         if (voice.start(onPartial = { showVoice(it) }, onLimit = { if (voice.isRecording) finishVoice() })) {
-            kb.recording = true; kb.invalidate(); toast("Listening… tap the mic to finish")
+            kb.recording = true; updateSuggestions(); kb.invalidate(); toast("Listening… tap the mic to finish")
         }
         else toast("Couldn't start the microphone")
     }
