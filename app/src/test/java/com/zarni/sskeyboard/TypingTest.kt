@@ -31,14 +31,14 @@ class TypingTest {
     private lateinit var edit: EditText
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
 
-    private fun open(lang: String = "EN", numberRow: Boolean = true, ime: Int = EditorInfo.IME_ACTION_SEND, multiLine: Boolean = false, haptic: Int = 0) {
+    private fun open(lang: String = "EN", numberRow: Boolean = true, ime: Int = EditorInfo.IME_ACTION_SEND, multiLine: Boolean = false, haptic: Int = 0, cls: Int = 0) {
         ctx.getSharedPreferences("kb", 0).edit().clear()
             .putString("lang", lang).putBoolean("number_row", numberRow).putInt("haptic", haptic).commit()
         svc = Robolectric.buildService(KeyboardService::class.java).create().get()
         svc.onCreateInputView()
         edit = EditText(ctx)
         val ei = EditorInfo().apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+            inputType = if (cls != 0) cls else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                 (if (multiLine) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
             imeOptions = ime or (if (multiLine) EditorInfo.IME_FLAG_NO_ENTER_ACTION else 0)
         }
@@ -225,5 +225,31 @@ class TypingTest {
         assertTrue(kb.suggestions.isEmpty())
         tap("p")
         assertTrue("words come back with the next letter", kb.suggestions.isNotEmpty())
+    }
+
+    @Test fun numberFieldShowsNumberPad() {
+        open(cls = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val labels = kb.rows.flatten().map { it.label }
+        assertTrue(labels.toString(), labels.containsAll(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")))
+        assertFalse("no letters on the number pad", "q" in labels || "Q" in labels)
+        assertEquals(4, kb.rows.size)
+        tap("5"); tap("0"); tap("."); tap("2")
+        assertEquals("50.2", text)
+        tap(code(Codes.DEL))
+        assertEquals("50.", text)
+    }
+
+    @Test fun phoneFieldShowsPhonePad() {
+        open(cls = InputType.TYPE_CLASS_PHONE)
+        val labels = kb.rows.flatten().map { it.label }
+        assertTrue(labels.toString(), labels.containsAll(listOf("1", "0", "*", "#", "+")))
+        assertFalse("q" in labels || "Q" in labels)
+        tap("+"); tap("9"); tap("5")
+        assertEquals("+95", text)
+    }
+
+    @Test fun textFieldStillShowsLetters() {
+        open()
+        assertTrue(kb.rows.flatten().any { it.label == "Q" })
     }
 }

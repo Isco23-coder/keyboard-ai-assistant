@@ -237,6 +237,8 @@ class KeyboardView(ctx: Context, private val listener: KeyboardListener, private
             Codes.SPACE -> label(c, k.label, cx, cy, if (dark) 0xFFE6E6EA.toInt() else 0xFF45454C.toInt(), ks * 0.62f, k)
             else -> {
                 when {
+                    (layer == Layer.NUMBER || layer == Layer.PHONE) && k.label.length == 1 ->
+                        label(c, k.label, cx, cy, fg, ks * 1.3f, k)
                     k.label == "," || k.label == "." -> label(c, k.label, cx, cy, fg, ks * 1.35f, k, bold = true)
                     k.code == Codes.SYM -> label(c, k.label, cx, cy, fg, ks * 1.05f, k)
                     k.label.length == 1 -> label(c, k.label, cx, cy, fg, ks, k)

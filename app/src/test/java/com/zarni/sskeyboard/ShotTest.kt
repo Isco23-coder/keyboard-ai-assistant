@@ -25,7 +25,8 @@ class ShotTest {
         val svc = Robolectric.buildService(KeyboardService::class.java).create().get()
         svc.onCreateInputView()
         val edit = EditText(ctx); edit.setText("I said hel"); edit.setSelection(10)
-        val ei = EditorInfo().apply { inputType = android.text.InputType.TYPE_CLASS_TEXT }
+        val cls = System.getenv("SHOT_CLS")?.toInt() ?: android.text.InputType.TYPE_CLASS_TEXT
+        val ei = EditorInfo().apply { inputType = cls; imeOptions = EditorInfo.IME_ACTION_DONE }
         svc.testConnection = edit.onCreateInputConnection(EditorInfo()); svc.testEditorInfo = ei
         svc.onStartInputView(ei, false)
         val kb = svc.keyboardView

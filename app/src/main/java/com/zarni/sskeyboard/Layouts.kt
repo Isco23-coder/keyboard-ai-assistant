@@ -25,7 +25,7 @@ class Key(
     fun contains(x: Float, y: Float) = x >= l && x < r && y >= t && y < b
 }
 
-enum class Layer { LETTERS, SYMBOLS1, SYMBOLS2 }
+enum class Layer { LETTERS, SYMBOLS1, SYMBOLS2, NUMBER, PHONE }
 
 object Layouts {
     // Long-press alternates, as on Samsung Keyboard.
@@ -85,8 +85,31 @@ object Layouts {
         listOf(Key("", Codes.SHIFT, 1.5f, function = true)) + myRow("ဋဍဠဎဃဧ၊။") +
             listOf(Key("", Codes.DEL, 1.5f, function = true)))
 
+    /**
+     * Samsung-style number pad for fields that only take numbers (amounts, codes, PINs, dates) and a
+     * phone pad for phone numbers. Apps drop the characters their field doesn't accept.
+     */
+    private fun numberPad(phone: Boolean, action: String): List<List<Key>> {
+        fun d(c: String, pop: List<String> = emptyList()) = Key(c, popups = pop)
+        fun f(c: String, pop: List<String> = emptyList()) = Key(c, popups = pop, function = true)
+        val space = Key("Space", Codes.SPACE, function = true)
+        val del = Key("", Codes.DEL, function = true)
+        val enter = Key(action, Codes.ENTER, function = true)
+        return if (phone) listOf(
+            listOf(d("1"), d("2"), d("3"), f("+", listOf("-", "(", ")", "/"))),
+            listOf(d("4"), d("5"), d("6"), space),
+            listOf(d("7"), d("8"), d("9"), del),
+            listOf(f("*", listOf(",", ";")), d("0", listOf("+")), f("#", listOf("-", "(", ")", ".", "N")), enter))
+        else listOf(
+            listOf(d("1"), d("2"), d("3"), f("-", listOf("+", "/", ":"))),
+            listOf(d("4"), d("5"), d("6"), space),
+            listOf(d("7"), d("8"), d("9"), del),
+            listOf(f(","), d("0"), f(".", listOf("/", ":", "-")), enter))
+    }
+
     fun build(layer: Layer, upper: Boolean, numberRow: Boolean, action: String, langLabel: String,
               lang: String = "EN", globe: Boolean = false): List<List<Key>> {
+        if (layer == Layer.NUMBER || layer == Layer.PHONE) return numberPad(layer == Layer.PHONE, action)
         val my = lang == "MY"
         val rows = mutableListOf<List<Key>>()
         if (numberRow && layer == Layer.LETTERS) rows += if (my) myNumberRow() else numberRow()
@@ -111,6 +134,7 @@ object Layouts {
                 rows += row("~`|•√π÷×¶∆")
                 rows += listOf(Key("2/2", Codes.SYM1, 1.5f, function = true)) + row("£¢€¥^°={}") .take(7) + listOf(Key("", Codes.DEL, 1.5f, function = true))
             }
+            Layer.NUMBER, Layer.PHONE -> Unit   // returned above
         }
         val bottom = mutableListOf<Key>()
         bottom += if (layer == Layer.LETTERS) Key("!#1", Codes.SYM, 1.5f, function = true) else Key("ABC", Codes.ABC, 1.5f, function = true)

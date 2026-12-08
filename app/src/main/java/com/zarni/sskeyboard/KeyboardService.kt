@@ -103,7 +103,12 @@ class KeyboardService : InputMethodService(), KeyboardListener {
         hidePanels()
         applyLang(if (prefs.burmese) prefs.lang else "EN")
         kb.shift = 0
-        kb.setLayer(if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) Layer.SYMBOLS1 else Layer.LETTERS)
+        // Number-only fields get the number pad, phone fields the phone pad, as on Samsung.
+        kb.setLayer(when (cls) {
+            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_DATETIME -> Layer.NUMBER
+            InputType.TYPE_CLASS_PHONE -> Layer.PHONE
+            else -> Layer.LETTERS
+        })
         refreshShift()
     }
 
