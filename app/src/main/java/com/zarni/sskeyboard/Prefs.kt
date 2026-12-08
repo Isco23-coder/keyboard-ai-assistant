@@ -61,6 +61,10 @@ class Prefs(ctx: Context) {
     var heightPct: Int
         get() = plain.getInt("height", 100)
         set(v) = plain.edit().putInt("height", v).apply()
+    /** The last text boxes the keyboard opened in (app, kind of box, keyboard shown), newest first. */
+    var recentFields: List<String>
+        get() = (plain.getString("recent_fields", "") ?: "").split('\n').filter { it.isNotEmpty() }
+        set(v) = plain.edit().putString("recent_fields", v.take(10).joinToString("\n")).apply()
     var recents: List<String>
         get() = (plain.getString("recents", "") ?: "").split(' ').filter { it.isNotEmpty() }
         set(v) = plain.edit().putString("recents", v.take(40).joinToString(" ")).apply()

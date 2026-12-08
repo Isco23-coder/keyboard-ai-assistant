@@ -109,7 +109,23 @@ class KeyboardService : InputMethodService(), KeyboardListener {
             InputType.TYPE_CLASS_PHONE -> Layer.PHONE
             else -> Layer.LETTERS
         })
+        noteField(info)
         refreshShift()
+    }
+
+    /** Remember where the keyboard opened, so a wrong keyboard can be reported from Settings. */
+    private fun noteField(info: EditorInfo) {
+        val kind = when (info.inputType and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_NUMBER -> "number box"
+            InputType.TYPE_CLASS_PHONE -> "phone box"
+            InputType.TYPE_CLASS_DATETIME -> "date box"
+            InputType.TYPE_CLASS_TEXT -> "text box"
+            else -> "unknown box"
+        }
+        val shown = when (kb.layer) { Layer.NUMBER -> "number pad"; Layer.PHONE -> "phone pad"; else -> "letters" }
+        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+        val line = "$time  ${info.packageName ?: "?"}  ·  $kind (0x${Integer.toHexString(info.inputType)})  →  $shown"
+        try { prefs.recentFields = listOf(line) + prefs.recentFields } catch (_: Exception) {}
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

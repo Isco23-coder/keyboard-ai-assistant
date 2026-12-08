@@ -87,6 +87,11 @@ class SettingsActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         })
+        col.addView(title("Recent text boxes (screenshot this if the wrong keyboard showed up)"))
+        col.addView(TextView(this).apply {
+            textSize = 12f; setTextIsSelectable(true)
+            text = prefs.recentFields.joinToString("\n").ifEmpty { "Nothing yet. Type somewhere, then come back here." }
+        })
         setContentView(ScrollView(this).apply { addView(col) })
         checkNow()
         if (intent.getBooleanExtra("ask_mic", false)) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)

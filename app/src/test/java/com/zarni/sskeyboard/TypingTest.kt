@@ -233,6 +233,8 @@ class TypingTest {
         assertTrue(labels.toString(), labels.containsAll(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")))
         assertFalse("no letters on the number pad", "q" in labels || "Q" in labels)
         assertEquals(4, kb.rows.size)
+        val seen = Prefs(ctx).recentFields.first()
+        assertTrue(seen, "number box" in seen && "number pad" in seen)   // shown in Settings for bug reports
         tap("5"); tap("0"); tap("."); tap("2")
         assertEquals("50.2", text)
         tap(code(Codes.DEL))
